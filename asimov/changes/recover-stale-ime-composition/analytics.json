@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "target": {
+    "kind": "change",
+    "id": "recover-stale-ime-composition"
+  },
+  "sessions": [
+    {
+      "sessionId": "28a97568-4819-463c-ba1d-bfd8d6b79abd",
+      "runtime": "claude",
+      "author": "huybuidac@gmail.com",
+      "attachedAt": 1789289231101,
+      "accounting": 2,
+      "windows": [
+        {
+          "from": 1789289231101,
+          "to": 1789292698633
+        }
+      ],
+      "phases": [
+        {
+          "phase": "plan",
+          "from": 1789289231101
+        }
+      ],
+      "firstAt": 1789289231101,
+      "lastAt": 1789292381554,
+      "buckets": [
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "main",
+          "model": "gpt-5.6-sol",
+          "messages": 37,
+          "inputTokens": 266476,
+          "outputTokens": 39940,
+          "reasoningTokens": 17657,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 6453504,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-oracle",
+          "model": "gpt-5.6-terra",
+          "messages": 27,
+          "inputTokens": 211454,
+          "outputTokens": 40458,
+          "reasoningTokens": 28349,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 1615872,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-librarian",
+          "model": "gpt-5.6-terra",
+          "messages": 5,
+          "inputTokens": 47530,
+          "outputTokens": 2684,
+          "reasoningTokens": 1778,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 273920,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        }
+      ]
+    }
+  ]
+}
