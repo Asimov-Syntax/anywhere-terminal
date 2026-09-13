@@ -1,0 +1,45 @@
+# Workflow State: recover-stale-ime-composition
+
+> State file, not a procedure — stages live in the asimov-plan/build/archive skills.
+> Source of truth: gates → this file · task completion → `tasks.md`
+> States: `[ ]` pending · `[x]` done · `[-]` skipped/N/A · `[!]` failed non-blocking
+
+## Plan
+
+- [x] Gate 1: direction approved — user accepted abort-only recovery with a 30-second inactivity deadline
+- [x] `asm change validate` passes
+- [ ] Gate 2: plan approved
+
+## Implement
+
+- [ ] All tasks done (`tasks.md`)
+- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [ ] Gate: implementation approved
+- [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
+
+## Archive
+
+- [ ] Apply deltas: `bun run asm change apply`
+- [ ] Archive change: `bun run asm change archive`
+
+> Commit everything after archive. No box: `archive` ticks its own before the commit exists, and a tick is evidence — git history is the record here.
+
+## Notes
+
+<!-- Blueprint source, lane, and the SHA the plan is written against below. Optional: one-line orphan decisions only — scope boundaries, deviations, rejected alternatives with no home elsewhere. -->
+
+Blueprint: none
+Lane: full (standard) — composition state, focus, visibility, timer and two shortcut layers interact | flags: none
+Admission: new-owner — stale global terminal-composition recovery
+Planned at: 694ea7b2
+
+Must-nots: no synthetic input/text commit, shortcut dispatch from recovery, stale timer mutation or coupling to tab-rename composition.
+Real-dependency: task 1_2 — the focused integration witnesses both document-capture and xterm-local native composition precedence.
+Dependencies: prerequisite change `guard-terminal-capture-input` must be archived before this change reaches Gate 2 or implementation.
+Delivery order: after the prerequisite archive, this change reuses its xterm-source classifier and production capture adapters while holding the shared `src/webview/main.ts` lease.
+Risk acceptance: user selected a 30-second inactivity timeout despite no browser-standard maximum composition duration; native event precedence mitigates premature recovery.
+Knowledge candidate: xterm 6 has no blur/visibility/timeout recovery for the app-owned composing flag | Surprise: VS Code aborts on focused-input blur but defines no wall-clock expiry | Evidence: installed `CompositionHelper.ts`; upstream `TextAreaEditContextInput` | Consumer: plan | Action: use abort-only recovery and preserve native `isComposing` precedence.
+Plan attack: user accepted source qualification, production-adapter witnesses and captured stale-callback testing. Follow-up evidence established that native CompositionEvent has no generation ID and UI Events mandates start→updates→end ordering.
+Oracle disposition: user selected application generations for timer callbacks only; native lifecycle correlates by active xterm source, inactive end is a no-op, and nonconforming same-textarea overlap remains a documented residual.
+Gate 2 blocker: OBL-3 and OBL-5 remain unresolved until `guard-terminal-capture-input` is archived and its required adapters/classifier exist.
