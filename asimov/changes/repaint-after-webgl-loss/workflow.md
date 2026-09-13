@@ -12,9 +12,9 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
-- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: check-types passed; check-mode Biome passed with 7 untouched warnings; test:unit passed 335 files / 8152 tests; focused witness passed 4/4
+- [-] Review done — skipped: localized two-line renderer recovery with focused normal/deferred witnesses and full gates
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
 
@@ -37,3 +37,7 @@ Planned at: 694ea7b2
 Must-nots: no renderer setting, retry-policy change, warning change or new WebGL attempt after factory failure memory is set.
 Real-dependency: none — normal and deferred terminals share one factory-local invariant with a focused fake-addon witness.
 Selection source: audit candidate VST-01 in `docs/audit/2026-09-13-vscode-sidebar-terminal-learnings.md`.
+Build baseline: plan-only commit `5badeb38`; no production drift from `Planned at` before task 1_1.
+Commits: `de034fdb` task 1_1; `8783801b` task 1_2.
+Witnesses: WebGL normal/deferred context-loss repaint pass 4/4; factory failure memory and construction-failure non-refresh included.
+Gate note: the first full-test invocation exited 1 without a retained failure summary; no code changed, and two subsequent retained/direct runs passed 335 files / 8152 tests. Touched-file Biome was clean; the project lint gate's 7 warnings are in untouched files.
