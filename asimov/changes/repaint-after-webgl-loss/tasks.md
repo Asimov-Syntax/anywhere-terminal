@@ -13,7 +13,7 @@
     1. Update `src/webview/terminal/TerminalFactory.ts` so both normal and deferred WebGL context-loss callbacks trigger one full-row refresh after disposal.
     2. Add `src/webview/terminal/TerminalFactory.webgl.test.ts` with normal and deferred-terminal witnesses for disposal, failure memory, refresh bounds and no extra WebGL attempt.
 
-- [ ] 1_2 Reconcile renderer documentation with the repaint mechanism
+- [x] 1_2 Reconcile renderer documentation with the repaint mechanism — verified: manual — Reviewed docs/design/xterm-integration.md: context-loss flow, diagram, and decision now record full-row repaint while construction failure remains refresh-free.
   - **Deps**: 1_1
   - **Refs**: docs/design/xterm-integration.md#webgl-loading-strategy; asimov/specs/design-doc-accuracy/spec.md#xtermjs-integration-documentation
   - **Acceptance**:

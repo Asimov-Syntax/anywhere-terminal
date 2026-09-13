@@ -127,9 +127,9 @@ All addons are bundled by esbuild — none are fetched at runtime.
 WebGL is loaded immediately after `terminal.open()`. There is no `gpuAcceleration` setting.
 
 1. If `webglFailed` is already set, skip entirely (`TerminalFactory.ts:66,412`).
-2. Construct `new WebglAddon()`, register `onContextLoss` → dispose + set `webglFailed = true`.
+2. Construct `new WebglAddon()`, register `onContextLoss` → dispose, set `webglFailed = true`, then refresh every visible row so canvas paints immediately.
 3. `terminal.loadAddon(webglAddon)`.
-4. A synchronous throw sets `webglFailed = true`.
+4. A synchronous throw sets `webglFailed = true` without a refresh because canvas already owns the initial frame.
 
 `webglFailed` is a **per-factory instance field** (`TerminalFactory.ts:66`), and there is exactly one factory per webview (`main.ts:109`) — so one failure disables WebGL for every subsequent terminal in that webview.
 
@@ -151,14 +151,14 @@ flowchart TD
     G --> C
 
     F --> H{"onContextLoss?"}
-    H -->|Yes| I["addon.dispose()<br>webglFailed = true<br>fall back to canvas"]
+    H -->|Yes| I["addon.dispose()<br>webglFailed = true<br>refresh visible rows<br>fall back to canvas"]
 ```
 
 ### Key Design Decisions
 
 1. **Canvas first, upgrade immediately** — `terminal.open(container)` brings up the DOM/canvas renderer; WebGL is layered on right after. Loading WebGL before `open()` is meaningless because `open()` attaches the canvas.
 2. **Failure memory is per factory, not per terminal** — avoids re-paying a failing GPU init on every new tab.
-3. **Context loss is graceful** — the browser can reclaim GPU memory; `onContextLoss` disposes the addon and lets xterm's canvas renderer take over.
+3. **Context loss is graceful** — `onContextLoss` disposes the addon, remembers the failure, and refreshes `0..rows - 1` so xterm's canvas renderer paints immediately.
 4. **Custom fit replaces `FitAddon.fit()`** — see `resize-handling.md`.
 
 ---
