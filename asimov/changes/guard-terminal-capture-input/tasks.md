@@ -17,7 +17,7 @@
     5. Cover search, rename, active and hidden modal, File Tree, Vault and split active-pane contexts; assert every named initial side effect is absent while denied.
     6. Begin allowed probe and paste operations, activate a modal before the timer or awaited continuation completes, and assert no subsequent clipboard read, cache mutation or terminal message occurs.
 
-- [ ] 1_2 Reconcile every affected keyboard-ownership claim
+- [x] 1_2 Reconcile every affected keyboard-ownership claim — verified: manual — Reviewed docs/design/keyboard-input.md: capture ownership precedence, all clipboard-image ingress, deferred modal vetoes, rename behavior, edge cases, and source anchors match production.
   - **Deps**: 1_1
   - **Refs**: specs/input-handler/spec.md#{active-modal-capture-ownership, xterm-and-editable-capture-ownership, non-editable-global-shortcut-continuity, deferred-clipboard-image-modal-revalidation}; design.md D1, design.md D2; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:

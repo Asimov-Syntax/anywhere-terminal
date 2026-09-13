@@ -6,13 +6,13 @@ Keyboard input reaches the shell through **three** layers, in this order:
 
 | # | Layer | Registration | Purpose |
 |---|---|---|---|
-| 1 | Document-level **capture** listeners | `document.addEventListener("keydown", fn, true)` | Shortcuts that must win before xterm and before any sibling (file tree, vault) — Shift+Enter, macOS readline motions, the image-paste probe |
+| 1 | Document-level **capture** adapters | `TerminalCaptureOwnership.install(document)` | Ownership-gated raw terminal shortcuts and clipboard-image ingress |
 | 2 | xterm's `attachCustomKeyEventHandler` | per terminal, in `TerminalFactory` | Clipboard + terminal-local shortcuts; returns `false` to consume, `true` to let xterm convert the key to terminal data |
 | 3 | Document-level **bubble** listener | `document.addEventListener("keydown", fn)` | Ctrl+Tab / Ctrl+Shift+Tab tab cycling |
 
 Anything none of them claims falls through to xterm → `onData` → `postMessage({type:'input'})` → `pty.write()`.
 
-Layer 1 exists because xterm's handler only sees events routed to its own textarea. When DOM focus sits on the file tree or the vault, the terminal shortcuts must still work — and because a capture-phase listener runs before xterm's, it also lets us override keys xterm would otherwise bind (`main.ts:1062-1076`).
+Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. The shared policy and adapters live in `input/TerminalCaptureOwnership.ts:24-278` and are installed from `main.ts:1443-1453`.
 
 ### Reference Sources
 - VS Code: `terminalInstance.ts` (custom key handler, bracketed paste)
@@ -20,23 +20,30 @@ Layer 1 exists because xterm's handler only sees events routed to its own textar
 
 ---
 
-## 2. Layer 1 — Document Capture Handler
+## 2. Layer 1 — Document Capture Adapters
 
-`main.ts:1077-1147`, registered with `capture: true`.
+`input/TerminalCaptureOwnership.ts:96-278`, installed with `capture: true` from `main.ts:1443-1453`.
 
-Every branch resolves its target the same way — the active tab's focused pane if it has one, else the tab itself — so a split pane receives the input rather than the root tab. A tab with no resolvable target aborts the handler (`main.ts:1083-1087`).
+Before resolving a terminal target, all three production ingress paths apply one ownership order:
+
+1. a connected, non-hidden `role="dialog" aria-modal="true"` denies globally;
+2. otherwise xterm ancestry allows, including its helper textarea;
+3. otherwise an external text-editable owner denies;
+4. all other non-editable surfaces preserve the existing global shortcuts.
+
+The raw shortcut adapter then resolves the active tab's focused pane if it has one, else the tab itself, so a split pane receives the input rather than the root tab. A tab with no resolvable target aborts the handler (`TerminalCaptureOwnership.ts:121-185`).
 
 | Trigger | Modifier guard | Sent | Cite |
 |---|---|---|---|
-| `Enter` | `shiftKey && !meta && !ctrl && !alt` | `\x1b\r` (ESC+CR) — REPLs like Claude Code insert a newline instead of submitting | `main.ts:1090-1095` |
-| `ArrowLeft` (macOS) | `metaKey && !ctrl && !alt && !shift` | `\x01` (Ctrl+A) — readline beginning-of-line | `main.ts:1103-1108` |
-| `ArrowRight` (macOS) | same | `\x05` (Ctrl+E) — readline end-of-line | `main.ts:1109-1114` |
-| `Backspace` (macOS) | same | `\x15` (Ctrl+U) — kill line | `main.ts:1115-1120` |
-| `Backspace` (non-macOS) | `ctrlKey && !meta && !alt && !shift` | `\x15` | `main.ts:1123-1128` |
-| `ArrowLeft` (macOS) | `altKey && !meta && !ctrl && !shift` | `\x1bb` (ESC+b) — backward-word | `main.ts:1132-1137` |
-| `ArrowRight` (macOS) | same | `\x1bf` (ESC+f) — forward-word | `main.ts:1138-1143` |
+| `Enter` | `shiftKey && !meta && !ctrl && !alt` | `\x1b\r` (ESC+CR) — REPLs like Claude Code insert a newline instead of submitting | `TerminalCaptureOwnership.ts:130-135` |
+| `ArrowLeft` (macOS) | `metaKey && !ctrl && !alt && !shift` | `\x01` (Ctrl+A) — readline beginning-of-line | `TerminalCaptureOwnership.ts:137-143` |
+| `ArrowRight` (macOS) | same | `\x05` (Ctrl+E) — readline end-of-line | `TerminalCaptureOwnership.ts:144-150` |
+| `Backspace` (macOS) | same | `\x15` (Ctrl+U) — kill line | `TerminalCaptureOwnership.ts:150-156` |
+| `Backspace` (non-macOS) | `ctrlKey && !meta && !alt && !shift` | `\x15` | `TerminalCaptureOwnership.ts:158-170` |
+| `ArrowLeft` (macOS) | `altKey && !meta && !ctrl && !shift` | `\x1bb` (ESC+b) — backward-word | `TerminalCaptureOwnership.ts:172-178` |
+| `ArrowRight` (macOS) | same | `\x1bf` (ESC+f) — forward-word | `TerminalCaptureOwnership.ts:179-185` |
 
-Every claimed branch calls `preventDefault()` + `stopPropagation()` and returns. The whole handler no-ops while `isComposing` (`main.ts:1080-1082`).
+Every claimed branch calls `preventDefault()` + `stopPropagation()` and returns. Ownership denial occurs before target resolution, and the raw handler also no-ops while `isComposing` (`TerminalCaptureOwnership.ts:121-128`).
 
 > These are sent as **raw PTY input** via `postMessage`, not `terminal.paste()` — `paste()` would wrap them in bracketed-paste markers and the shell would print `^U` literally rather than acting on it (`InputHandler.ts:115-118` documents the same reasoning for the xterm-level branch).
 
@@ -87,7 +94,7 @@ Canonical implementation: `createKeyEventHandler()` — `src/webview/InputHandle
 
 ## 4. Layer 3 — Tab Cycling
 
-`main.ts:1148-1152` (bubble phase) delegates to `handleTabKeyboardShortcut()` — `TabBarUtils.ts:261-290`.
+`main.ts:1455-1460` (bubble phase) delegates to `handleTabKeyboardShortcut()` — `TabBarUtils.ts:500-528`.
 
 | Key | Behavior | Cite |
 |---|---|---|
@@ -143,12 +150,12 @@ On macOS the platform modifier is `metaKey`, so plain **Ctrl+C always** reaches 
 
 ## 6. Paste Handling
 
-Text paste is xterm's job; image paste is ours. The split is decided inside the `paste` listener (`main.ts:1232-1285`) — full details in `flow-clipboard.md`.
+Text paste is xterm's job; image paste is ours. The shared capture adapters decide the split (`input/TerminalCaptureOwnership.ts:187-278`) after ownership allows the event. Denial occurs before clipboard inspection, timers, target lookup, cache mutation, native-paste cancellation or messages. Allowed deferred image work rechecks active-modal state at timer entry and after async returns before cache or messaging — full details in `flow-clipboard.md`.
 
 ```mermaid
 flowchart TD
     A["Cmd+V / Ctrl+V"] --> B["customKeyEventHandler 'v' → false"]
-    A --> Z["document keydown capture:<br>isPasteShortcut() → debounced clipboard probe"]
+    A --> Z["ownership-gated keydown capture:<br>isPasteShortcut() → debounced clipboard probe"]
     B --> C["browser fires native paste on xterm's textarea"]
     C --> D{"clipboardData has image/*?"}
     D -->|yes| E["preventDefault + cache blob + forwardImagePaste"]
@@ -169,14 +176,14 @@ IMEs (CJK and other complex scripts) compose one character from several keystrok
 
 ### State Tracking
 
-`isComposing` is a single module-level flag in `main.ts:95`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1056-1061`).
+`isComposing` is a single module-level flag in `main.ts:123`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1432-1437`).
 
 Both interception layers consult it:
 
 | Consumer | Cite |
 |---|---|
-| Document capture handler — bails out entirely | `main.ts:1080-1082` |
-| xterm key handler — via injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:181` |
+| Document capture handler — bails out entirely | `input/TerminalCaptureOwnership.ts:121-128` |
+| xterm key handler — via injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:188-196` |
 
 ```mermaid
 sequenceDiagram
@@ -205,7 +212,7 @@ Dead-key sequences (Option+e then a → á) go through the same `compositionstar
 
 ## 7b. Tab-Rename Overlay — a temporary fourth consumer
 
-While the tab-rename input is open (double-click a tab), it becomes an **absolute key sink**: its `keydown` listener calls `stopPropagation()` on *every* key, so nothing reaches the document capture handler, xterm, or the tab-cycling listener (`src/webview/tabRenameOverlay.ts:94-108`).
+While the tab-rename input is open (double-click a tab), the shared capture policy first denies terminal-directed work because the target is an external text-editable owner. The overlay's `keydown` listener then calls `stopPropagation()` on every key, keeping the event from xterm and the bubble-phase tab-cycling listener (`src/webview/tabRenameOverlay.ts:94-108`).
 
 | Key | Behaviour | Cite |
 |---|---|---|
@@ -288,14 +295,14 @@ Everything not in the tables below passes through. xterm does not consume unreco
 | `Cmd/Ctrl+V` | 2 | return `false`; xterm pastes natively | `InputHandler.ts:97-103` |
 | `Cmd/Ctrl+K` | 2 | `terminal.clear()` + `{type:'clear', tabId}` | `InputHandler.ts:105-108` |
 | `Cmd/Ctrl+A` | 2 | select all | `InputHandler.ts:110-112` |
-| `Shift+Enter` | 1 | `\x1b\r` | `main.ts:1090-1095` |
-| `Cmd+←` (macOS) | 1 | `\x01` | `main.ts:1103-1108` |
-| `Cmd+→` (macOS) | 1 | `\x05` | `main.ts:1109-1114` |
-| `Cmd+Backspace` (macOS) | 1 | `\x15` | `main.ts:1115-1120` |
-| `Ctrl+Backspace` (non-macOS) | 1 | `\x15` | `main.ts:1123-1128` |
-| `Option+←` (macOS) | 1 | `\x1bb` | `main.ts:1132-1137` |
-| `Option+→` (macOS) | 1 | `\x1bf` | `main.ts:1138-1143` |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | 3 | cycle root tabs | `TabBarUtils.ts:261-290` |
+| `Shift+Enter` | 1 | `\x1b\r` | `TerminalCaptureOwnership.ts:130-135` |
+| `Cmd+←` (macOS) | 1 | `\x01` | `TerminalCaptureOwnership.ts:137-143` |
+| `Cmd+→` (macOS) | 1 | `\x05` | `TerminalCaptureOwnership.ts:144-150` |
+| `Cmd+Backspace` (macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:150-156` |
+| `Ctrl+Backspace` (non-macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:158-170` |
+| `Option+←` (macOS) | 1 | `\x1bb` | `TerminalCaptureOwnership.ts:172-178` |
+| `Option+→` (macOS) | 1 | `\x1bf` | `TerminalCaptureOwnership.ts:179-185` |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | 3 | cycle root tabs | `TabBarUtils.ts:500-528` |
 | `Cmd/Ctrl+P`, `Cmd/Ctrl+Shift+P`, `Cmd/Ctrl+B`, `Cmd/Ctrl+,` | — | VS Code handles | — |
 
 > The `backspace` case inside `createKeyEventHandler` (`InputHandler.ts:114-120`) is **unreachable in practice**: the layer-1 capture handler claims Cmd+Backspace on macOS and Ctrl+Backspace elsewhere and calls `stopPropagation()`, so the event never reaches xterm. It is kept as a defensive fallback.
@@ -336,7 +343,7 @@ There are **no** `anywhereTerminal.macOption*` settings. Both macOS Option-key b
 Pasted text flows through xterm's native paste → `onData` → `postMessage` → `pty.write()`. It is subject to the normal per-session flow control (see `output-buffering.md`); no special handling is needed. Pasted **images** are capped — see `flow-clipboard.md`.
 
 ### 3. Focus is not on the terminal
-Layer 1 is on `document` in capture phase, so Shift+Enter and the readline motions still reach the active pane while the file tree or vault has DOM focus (`main.ts:1097-1101`).
+Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets to the active pane. An active modal denies globally, and an external text-editable target is left untouched (`input/TerminalCaptureOwnership.ts:24-80,121-185`).
 
 ### 4. Split panes and `Cmd+K`
 `createKeyEventHandler` receives `getActiveTabId: () => this.store.activeTabId` (`TerminalFactory.ts:180`) — the **root tab** id, not the active pane id. `terminal.clear()` correctly affects the focused pane's own terminal (the handler is per-instance), but the accompanying `{type:'clear', tabId}` names the root tab, so the host clears the root session's scrollback cache (`TerminalViewProvider.ts:1138-1142`). In a split, this is a mismatch. See §12.
@@ -383,10 +390,11 @@ interface TerminalLike {                            // InputHandler.ts:17
 
 | Location | Role |
 |---|---|
+| `src/webview/input/TerminalCaptureOwnership.ts` | Layer-1 ownership policy, raw shortcuts and clipboard-image capture adapters |
 | `src/webview/InputHandler.ts` | `createKeyEventHandler()` factory — layer 2 |
-| `src/webview/main.ts:1056-1152` | Composition tracking, capture handler (layer 1), tab cycling (layer 3) |
-| `src/webview/main.ts:1183-1230` | Image-paste keydown probe — see `flow-clipboard.md` |
-| `src/webview/TabBarUtils.ts:261-290` | `handleTabKeyboardShortcut()` |
+| `src/webview/main.ts:1432-1460` | Composition tracking, layer-1 adapter installation and layer-3 tab cycling |
+| `src/webview/imagePasteBridge.ts` | Clipboard-image extraction, probing, encoding and modal-aware forwarding |
+| `src/webview/TabBarUtils.ts:500-528` | `handleTabKeyboardShortcut()` |
 | `src/webview/tabRenameOverlay.ts:94-121` | Rename-overlay key sink — §7b |
 | `src/webview/imagePasteBridge.ts:47` | `isPasteShortcut()` |
 
