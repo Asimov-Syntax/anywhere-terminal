@@ -134,6 +134,7 @@ export class TerminalFactory {
           webglAddon.dispose();
           this.webglFailed = true;
           console.warn("[AnyWhere Terminal] WebGL context lost, falling back to canvas renderer");
+          instance.terminal.refresh(0, instance.terminal.rows - 1);
         });
         instance.terminal.loadAddon(webglAddon);
       } catch {
@@ -429,6 +430,7 @@ export class TerminalFactory {
             webglAddon.dispose();
             this.webglFailed = true;
             console.warn("[AnyWhere Terminal] WebGL context lost, falling back to canvas renderer");
+            terminal.refresh(0, terminal.rows - 1);
           });
           terminal.loadAddon(webglAddon);
         } catch {

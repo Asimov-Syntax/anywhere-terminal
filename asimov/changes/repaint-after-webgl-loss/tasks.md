@@ -2,7 +2,7 @@
 
 ## 1. Complete canvas fallback recovery
 
-- [ ] 1_1 Repaint normal and restored terminals after WebGL context loss
+- [x] 1_1 Repaint normal and restored terminals after WebGL context loss — verified: pnpm exec vitest run src/webview/terminal/TerminalFactory.webgl.test.ts exit 0
   - **Deps**: none
   - **Refs**: asimov/specs/webgl-renderer-hardening/spec.md#webgl-context-loss-recovery; docs/audit/2026-09-13-vscode-sidebar-terminal-learnings.md#vst-01--refresh-xterm-after-webgl-context-loss
   - **Boundary**: Preserve factory-scoped failure memory, warning text, renderer selection and retry policy.
