@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: check-types passed; check-mode Biome passed with 7 untouched warnings; test:unit passed 335 files / 8152 tests; OBL witnesses passed 12/12
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -40,3 +40,8 @@ Delivery order: land before `recover-stale-ime-composition`; both lease `src/web
 Selection source: audit candidate VST-02; the user explicitly included clipboard-image probes in the ownership scope.
 Plan attack: user accepted modification of the initial ingress, modal-semantics, real-xterm and witness findings; the resumed attack found deferred modal TOCTOU.
 Oracle disposition: user selected live modal revalidation before deferred clipboard access and after awaits before cache or messaging; artifacts and witnesses were revised accordingly.
+Plan attack final: no remaining BLOCK or WARN; OBL-1 through OBL-4 supported.
+Build baseline: plan-only commit `5badeb38`; no production drift from `Planned at` before task 1_1.
+Commits: `76a72499` task 1_1; `76bb6b1a` task 1_2.
+Witnesses: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass — focused production-adapter suite 12/12, including real xterm helper DOM and modal activation inside deferred work.
+Gate note: the first full-test invocation exited 1 without a retained failure summary; no code changed, and two subsequent retained/direct runs passed 335 files / 8152 tests. Touched-file Biome was clean; the project lint gate's 7 warnings are in untouched files.
