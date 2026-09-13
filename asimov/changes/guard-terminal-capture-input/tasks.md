@@ -2,7 +2,7 @@
 
 ## 1. Establish document-capture ownership
 
-- [ ] 1_1 Apply one ownership policy to every terminal-directed capture ingress
+- [x] 1_1 Apply one ownership policy to every terminal-directed capture ingress — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: none
   - **Refs**: specs/input-handler/spec.md#{active-modal-capture-ownership, xterm-and-editable-capture-ownership, non-editable-global-shortcut-continuity, deferred-clipboard-image-modal-revalidation}; design.md D1, design.md D2, design.md D3, design.md D4; design.md OBL-1, design.md OBL-2, design.md OBL-3, design.md OBL-4
   - **Boundary**: No terminal-local key handling, tab cycling, navigation state, host protocol or modal lifecycle changes.

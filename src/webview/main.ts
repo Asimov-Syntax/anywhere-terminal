@@ -12,7 +12,6 @@ declare function acquireVsCodeApi(): {
 };
 
 import { SerializeAddon } from "@xterm/addon-serialize";
-import { MAX_PASTE_IMAGE_BYTES } from "../shared/imagePasteTrigger";
 import type {
   ExtensionToWebViewMessage,
   HoverPreviewSettings,
@@ -25,16 +24,8 @@ import { DragDropHandler } from "./DragDropHandler";
 import { mountEmptyScopeRegion } from "./emptyScopeRegion";
 import { FileTreeController } from "./fileTree/FileTreeController";
 import { FlowControl } from "./flow/FlowControl";
-import {
-  base64ToBlob,
-  clipboardEventHasPlainText,
-  extractImageBlobFromClipboardItems,
-  forwardImagePaste,
-  ImagePasteDeduper,
-  isPasteShortcut,
-  probeClipboardForImageBlob,
-  shouldHostReadOsClipboardImage,
-} from "./imagePasteBridge";
+import { base64ToBlob } from "./imagePasteBridge";
+import { createTerminalCaptureAdapters } from "./input/TerminalCaptureOwnership";
 import type { HoverPreviewThemeKind } from "./links/HoverPreviewController";
 import { preloadSyntaxHighlighter } from "./links/syntaxRenderer";
 import { createMessageRouter } from "./messaging/MessageRouter";
@@ -1444,230 +1435,28 @@ function bootstrap(): void {
   document.addEventListener("compositionend", () => {
     isComposing = false;
   });
-  // Document-level capture handler — runs before xterm so events are
-  // intercepted even if the embedding host (or another listener) would
-  // otherwise consume them.
-  //
-  // Handled here:
-  // - Shift+Enter → ESC+CR (\x1b\r) so REPLs like Claude Code insert a
-  //   newline instead of submitting.
-  // - Cmd+Left / Cmd+Right (macOS) → Ctrl+A / Ctrl+E so readline-style
-  //   shells jump to start/end of line. xterm.js does not bind these by
-  //   default; this matches Terminal.app / iTerm2 / VS Code's terminal.
-  // - Option+Left / Option+Right (macOS) → ESC+b / ESC+f for readline
-  //   word-jump (backward-word / forward-word). xterm.js's default
-  //   behavior with `macOptionIsMeta: false` does not produce these.
   const isMac = navigator.platform.includes("Mac");
   const isWindows = navigator.platform.includes("Win");
-  document.addEventListener(
-    "keydown",
-    (e: KeyboardEvent) => {
-      if (isComposing) {
-        return;
-      }
+
+  // Terminal-directed document-capture ingress shares one ownership policy.
+  // Tab cycling stays on its independent listener below.
+  createTerminalCaptureAdapters({
+    isMac,
+    isWindows,
+    isComposing: () => isComposing,
+    getActiveTerminalTargetId: () => {
       const tabId = store.activeTabId;
-      const targetId = tabId ? (store.tabActivePaneIds.get(tabId) ?? tabId) : null;
-      if (!targetId) {
-        return;
-      }
-
-      // Shift+Enter → ESC+CR
-      if (e.key === "Enter" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        vscode.postMessage({ type: "input", tabId: targetId, data: "\x1b\r" });
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-
-      // macOS: Cmd+Left → start of line (\x01), Cmd+Right → end of line (\x05),
-      // Cmd+Backspace → kill-line (\x15). Handled at document-capture so the
-      // shortcut works even when DOM focus is on the file tree or another
-      // sibling of the xterm textarea (where xterm's attached keydown handler
-      // would otherwise never see the event).
-      if (isMac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        if (e.key === "ArrowLeft") {
-          vscode.postMessage({ type: "input", tabId: targetId, data: "\x01" });
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-        if (e.key === "ArrowRight") {
-          vscode.postMessage({ type: "input", tabId: targetId, data: "\x05" });
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-        if (e.key === "Backspace") {
-          vscode.postMessage({ type: "input", tabId: targetId, data: "\x15" });
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-      }
-      // Non-mac: Ctrl+Backspace → kill-line (\x15). Same global routing.
-      if (!isMac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key === "Backspace") {
-        vscode.postMessage({ type: "input", tabId: targetId, data: "\x15" });
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-
-      // macOS: Option+Left → backward-word (\x1bb), Option+Right → forward-word (\x1bf)
-      if (isMac && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-        if (e.key === "ArrowLeft") {
-          vscode.postMessage({ type: "input", tabId: targetId, data: "\x1bb" });
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-        if (e.key === "ArrowRight") {
-          vscode.postMessage({ type: "input", tabId: targetId, data: "\x1bf" });
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-      }
+      return tabId ? (store.tabActivePaneIds.get(tabId) ?? tabId) : null;
     },
-    true,
-  );
+    getPastedImageStore: (targetId) => factory.getPastedImageStore(targetId),
+    postMessage: (message) => vscode.postMessage(message),
+  }).install(document);
+
   document.addEventListener("keydown", (e: KeyboardEvent) => {
     if (handleTabKeyboardShortcut(e, { terminals: store.terminals, activeTabId: store.activeTabId, switchTab })) {
       e.preventDefault();
     }
   });
-
-  // Image paste bridge: AI CLIs (Claude Code, Codex, Grok) read images from the
-  // OS clipboard out-of-band after a paste trigger (\x16 or bracketed paste).
-  // The webview mirrors the blob to the host, which syncs OS clipboard + PTY.
-  const imagePasteDeduper = new ImagePasteDeduper();
-  // Bumped on every paste-shortcut keydown; a probe launched under an older
-  // generation is stale (a newer Cmd+V superseded it) and must not re-forward.
-  let pasteProbeGeneration = 0;
-  // Trailing-debounce handle for the keydown clipboard probe (see below).
-  let pasteProbeTimer: ReturnType<typeof setTimeout> | undefined;
-  // Rapid Ctrl+V (vim visual-block, key-repeat) must collapse to a single probe:
-  // each macOS Ctrl+V otherwise costs the host ~2 osascript spawns just to learn
-  // there is no image. The cache is preview-only, so a small delay is invisible.
-  const PASTE_PROBE_DEBOUNCE_MS = 150;
-
-  // `forward` false = cache the blob for hover preview only, without asking the
-  // host to sync the OS clipboard + emit a PTY trigger. Used for macOS Ctrl+V,
-  // where xterm already delivers \x16 natively — forwarding would double-paste.
-  const handleImagePasteBlob = (blob: File, targetId: string, forward = true): void => {
-    if (blob.size > MAX_PASTE_IMAGE_BYTES) {
-      console.warn(`[AnyWhere Terminal] pasted image (${blob.size} bytes) exceeds the size cap — skipped`);
-      return;
-    }
-    factory.getPastedImageStore(targetId)?.add(blob);
-    imagePasteDeduper.markHandled();
-    if (forward) {
-      void forwardImagePaste(blob, targetId, (msg) => vscode.postMessage(msg));
-    }
-  };
-
-  document.addEventListener(
-    "keydown",
-    (e: KeyboardEvent) => {
-      if (!isPasteShortcut(e, isMac)) {
-        return;
-      }
-      imagePasteDeduper.reset();
-      const probeGeneration = ++pasteProbeGeneration;
-      const tabId = store.activeTabId;
-      const targetId = tabId ? (store.tabActivePaneIds.get(tabId) ?? tabId) : null;
-      // macOS Ctrl+V isn't the OS paste accelerator: no `paste` event fires and
-      // xterm sends \x16, which OpenCode/Codex use to read the OS clipboard
-      // themselves. Capture the blob for preview ONLY — forwarding double-pastes.
-      const nativeDelivers = isMac && e.ctrlKey && !e.metaKey;
-      // Never preventDefault on the OS paste accelerator (Cmd+V / Ctrl+V).
-      // Text must stay on the native xterm path. Windows DIB image paste is
-      // handled in the `paste` listener only when the event has no text/image.
-      if (!targetId) {
-        return;
-      }
-      // Fallback when no `paste` event fires (image clipboards, or macOS Ctrl+V).
-      // Trailing-debounced so a burst of Ctrl+V collapses to one clipboard read.
-      if (pasteProbeTimer !== undefined) {
-        clearTimeout(pasteProbeTimer);
-      }
-      pasteProbeTimer = setTimeout(() => {
-        pasteProbeTimer = undefined;
-        void probeClipboardForImageBlob().then((blob) => {
-          if (probeGeneration !== pasteProbeGeneration || imagePasteDeduper.wasHandled()) {
-            return;
-          }
-          if (blob) {
-            const file =
-              blob instanceof File ? blob : new File([blob], "clipboard.png", { type: blob.type || "image/png" });
-            handleImagePasteBlob(file, targetId, !nativeDelivers);
-            return;
-          }
-          // Preview-only host read for macOS Ctrl+V (CLI already got the image
-          // via \x16). Do NOT pasteOsClipboardImage from keydown — that would
-          // race with native text paste when the clipboard holds text.
-          if (nativeDelivers) {
-            vscode.postMessage({ type: "requestClipboardImagePreview", tabId: targetId });
-          }
-        });
-      }, PASTE_PROBE_DEBOUNCE_MS);
-    },
-    true,
-  );
-
-  document.addEventListener(
-    "paste",
-    (e: ClipboardEvent) => {
-      const items = e.clipboardData?.items;
-      const blob = items ? extractImageBlobFromClipboardItems(items) : null;
-      const tabId = store.activeTabId;
-      const targetId = tabId ? (store.tabActivePaneIds.get(tabId) ?? tabId) : null;
-      if (!targetId) {
-        return;
-      }
-
-      if (blob) {
-        // Consume image paste so xterm does not also emit an empty bracketed paste
-        // (double-trigger). This `paste` event is authoritative vs the keydown
-        // async probe (dedup via wasHandled) — never gate on the sticky dedup
-        // flag, or a context-menu paste with no keydown gets dropped.
-        e.preventDefault();
-        e.stopPropagation();
-        handleImagePasteBlob(blob, targetId);
-        return;
-      }
-
-      // Plain text → native xterm paste (instant). Do not wait for host.
-      const hasPlainText = clipboardEventHasPlainText(e.clipboardData);
-      if (hasPlainText) {
-        // The paste event is authoritative. Cancel the keydown fallback before
-        // native xterm paste runs so a delayed navigator.clipboard.read() cannot
-        // append an image from another clipboard representation or a newer copy.
-        imagePasteDeduper.markHandled();
-        pasteProbeGeneration += 1;
-        if (pasteProbeTimer !== undefined) {
-          clearTimeout(pasteProbeTimer);
-          pasteProbeTimer = undefined;
-        }
-        return;
-      }
-      if (
-        shouldHostReadOsClipboardImage({
-          isWindows,
-          hasImageBlob: false,
-          hasPlainText,
-        })
-      ) {
-        // Windows DIB/CF_BITMAP: webview sees neither image/* nor text. Block
-        // empty native paste and let the host read the OS clipboard + emit the
-        // PTY trigger (Alt+V for Claude). On miss there is nothing to restore.
-        e.preventDefault();
-        e.stopPropagation();
-        imagePasteDeduper.markHandled();
-        vscode.postMessage({ type: "pasteOsClipboardImage", tabId: targetId });
-      }
-    },
-    true,
-  );
 
   // A split leaf focus is a navigation intent. The separate focus message only
   // updates provider recency; routing comes from the controller's committed echo.

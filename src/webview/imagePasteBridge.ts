@@ -123,9 +123,19 @@ export async function forwardImagePaste(
   blob: File,
   tabId: string,
   postMessage: (msg: PasteClipboardImageMessage) => void,
+  isModalActive: () => boolean = () => false,
 ): Promise<void> {
+  if (isModalActive()) {
+    return;
+  }
   const png = await ensurePngBlob(blob);
+  if (isModalActive()) {
+    return;
+  }
   const data = await blobToBase64(png);
+  if (isModalActive()) {
+    return;
+  }
   postMessage({
     type: "pasteClipboardImage",
     tabId,
@@ -155,16 +165,20 @@ export class ImagePasteDeduper {
  * Fallback when the paste event never fires: probe navigator.clipboard for an
  * image item after the paste shortcut keydown.
  */
-export async function probeClipboardForImageBlob(): Promise<Blob | null> {
-  if (!navigator.clipboard?.read) {
+export async function probeClipboardForImageBlob(isModalActive: () => boolean = () => false): Promise<Blob | null> {
+  if (isModalActive() || !navigator.clipboard?.read) {
     return null;
   }
   try {
     const items = await navigator.clipboard.read();
+    if (isModalActive()) {
+      return null;
+    }
     for (const item of items) {
       const imageType = item.types.find((t) => t.startsWith("image/"));
       if (imageType) {
-        return item.getType(imageType);
+        const blob = await item.getType(imageType);
+        return isModalActive() ? null : blob;
       }
     }
   } catch {
