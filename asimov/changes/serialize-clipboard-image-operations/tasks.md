@@ -20,7 +20,7 @@
     - Verify: command pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts
   - **Plan**: `src/providers/ClipboardImageOperationQueue.ts`, `src/providers/ClipboardImageOperationQueue.test.ts` enforce host capacity 16, drop-newest busy status, stable FIFO, exact 15,000 ms state deadlines, origin cancellation, safe preparing revocation, delivery failure, and idempotent disposal without releasing a pending OS Promise.
 
-- [ ] 1_3 Cancel and join timed-out clipboard processes
+- [x] 1_3 Cancel and join timed-out clipboard processes — verified: pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts src/providers/clipboardImageSync.test.ts exit 0
   - **Deps**: 1_2
   - **Refs**: specs/input-handler/spec.md#clipboard-image-expiry-and-revocation; design.md D4; design.md OBL-4
   - **Boundary**: No queue capacity, provider routing, image result semantics, trigger mapping, or generic process framework.

@@ -26,77 +26,100 @@ function fileExtensionForMime(mimeType: string): string {
   return "img";
 }
 
-function writeWlCopy(mimeType: string, data: Buffer): Promise<boolean> {
+export const CLIPBOARD_PROCESS_TIMEOUT_MS = 2_000;
+
+function writeClipboardWithProcess(
+  command: "wl-copy" | "xclip",
+  args: string[],
+  data: Buffer,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (signal?.aborted) {
+    return Promise.resolve(false);
+  }
+
   return new Promise((resolve) => {
+    let proc: ReturnType<typeof spawn>;
+    try {
+      proc = spawn(command, args, { stdio: ["pipe", "ignore", "ignore"] });
+    } catch {
+      resolve(false);
+      return;
+    }
+
+    const stdin = proc.stdin!;
     let settled = false;
+    let spawned = false;
+    let terminating = false;
     const settle = (ok: boolean): void => {
-      if (!settled) {
-        settled = true;
-        resolve(ok);
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", terminate);
+      resolve(ok);
+    };
+    const terminate = (): void => {
+      if (settled || terminating) {
+        return;
+      }
+      terminating = true;
+      try {
+        stdin.destroy();
+      } catch {
+        // Child close remains the settlement witness.
+      }
+      try {
+        proc.kill();
+      } catch {
+        // Child close remains the settlement witness.
       }
     };
-    const proc = spawn("wl-copy", ["--type", mimeType], { stdio: ["pipe", "ignore", "ignore"] });
-    proc.on("error", () => settle(false));
-    proc.on("close", (code) => settle(code === 0));
-    // wl-copy may read partially then die (selection busy); without a stdin error
-    // handler the resulting EPIPE escapes as an uncaught exception and takes down
-    // the extension host. Swallow it into a clean sync failure.
-    proc.stdin.on("error", () => settle(false));
-    proc.stdin.write(data, (err) => {
-      if (err) {
+    const timeout = setTimeout(terminate, CLIPBOARD_PROCESS_TIMEOUT_MS);
+    timeout.unref?.();
+
+    proc.once("spawn", () => {
+      spawned = true;
+    });
+    proc.once("error", () => {
+      if (!spawned) {
         settle(false);
         return;
       }
-      proc.stdin.end();
+      terminate();
     });
+    proc.once("close", (code) => settle(!terminating && code === 0));
+    stdin.once("error", terminate);
+    signal?.addEventListener("abort", terminate, { once: true });
+    if (signal?.aborted) {
+      terminate();
+    }
+    stdin.end(data);
   });
+}
+
+function writeWlCopy(mimeType: string, data: Buffer, signal?: AbortSignal): Promise<boolean> {
+  return writeClipboardWithProcess("wl-copy", ["--type", mimeType], data, signal);
 }
 
 /**
- * xclip forks into a clipboard-owner process by default. Its inherited stdout
- * keeps `execFile` waiting even after the launcher has set the selection, which
- * put a two-second timeout directly on the image-paste path. Give the launcher
- * no inherited output pipes and wait only for it to report selection ownership.
+ * xclip forks into a clipboard-owner process by default. Give the launcher no
+ * inherited output pipes and wait for child close, including after timeout.
  */
-function writeXclip(mimeType: string, data: Buffer): Promise<boolean> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const settle = (ok: boolean): void => {
-      if (!settled) {
-        settled = true;
-        if (timeout !== undefined) {
-          clearTimeout(timeout);
-        }
-        resolve(ok);
-      }
-    };
-
-    const proc = spawn("xclip", ["-selection", "clipboard", "-t", mimeType, "-i"], {
-      stdio: ["pipe", "ignore", "ignore"],
-    });
-    // A broken X server must not indefinitely delay the PTY trigger. The normal
-    // xclip launcher exits as soon as it has installed the clipboard owner.
-    timeout = setTimeout(() => {
-      proc.kill();
-      settle(false);
-    }, 2000);
-    proc.on("error", () => settle(false));
-    proc.on("exit", (code) => settle(code === 0));
-    proc.stdin.on("error", () => settle(false));
-    proc.stdin.end(data);
-  });
+function writeXclip(mimeType: string, data: Buffer, signal?: AbortSignal): Promise<boolean> {
+  return writeClipboardWithProcess("xclip", ["-selection", "clipboard", "-t", mimeType, "-i"], data, signal);
 }
 
-async function writeLinuxClipboard(mimeType: string, data: Buffer): Promise<boolean> {
+async function writeLinuxClipboard(mimeType: string, data: Buffer, signal?: AbortSignal): Promise<boolean> {
   if (process.env.WAYLAND_DISPLAY) {
-    if (await writeWlCopy(mimeType, data)) {
+    if (await writeWlCopy(mimeType, data, signal)) {
       return true;
     }
   }
 
-  if (process.env.DISPLAY) {
-    if (await writeXclip(mimeType, data)) {
+  if (process.env.DISPLAY && !signal?.aborted) {
+    if (await writeXclip(mimeType, data, signal)) {
       return true;
     }
   }
@@ -104,10 +127,11 @@ async function writeLinuxClipboard(mimeType: string, data: Buffer): Promise<bool
   return false;
 }
 
-async function writeDarwinClipboard(tmpPath: string): Promise<boolean> {
+async function writeDarwinClipboard(tmpPath: string, signal?: AbortSignal): Promise<boolean> {
   try {
     await execFileAsync("osascript", ["-e", `set the clipboard to (read (POSIX file "${tmpPath}") as «class PNGf»)`], {
       timeout: 2000,
+      signal,
     });
     return true;
   } catch {
@@ -118,7 +142,7 @@ async function writeDarwinClipboard(tmpPath: string): Promise<boolean> {
 // Known limitation: `Clipboard::SetImage` places a Bitmap/DIB, which carries no
 // alpha — a CLI reading it back via arboard loses PNG transparency. Acceptable
 // for the current CLIs; switch to a `PNG` DataObject format if fidelity matters.
-async function writeWindowsClipboard(tmpPath: string): Promise<boolean> {
+async function writeWindowsClipboard(tmpPath: string, signal?: AbortSignal): Promise<boolean> {
   const ps = [
     "Add-Type -AssemblyName System.Windows.Forms",
     "Add-Type -AssemblyName System.Drawing",
@@ -130,6 +154,7 @@ async function writeWindowsClipboard(tmpPath: string): Promise<boolean> {
     await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], {
       env: { ...process.env, AWT_CLIP_PATH: tmpPath },
       timeout: 5000,
+      signal,
     });
     return true;
   } catch {
@@ -142,7 +167,7 @@ async function writeWindowsClipboard(tmpPath: string): Promise<boolean> {
  * is available — callers should still prepare the PTY paste trigger (the image
  * may already be on the clipboard from an external copy).
  */
-export async function writeImageToOsClipboard(mimeType: string, data: Buffer): Promise<boolean> {
+export async function writeImageToOsClipboard(mimeType: string, data: Buffer, signal?: AbortSignal): Promise<boolean> {
   if (data.length === 0) {
     return false;
   }
@@ -150,7 +175,7 @@ export async function writeImageToOsClipboard(mimeType: string, data: Buffer): P
   const normalizedMime = mimeType.trim() || "image/png";
   if (process.platform === "linux") {
     try {
-      return await writeLinuxClipboard(normalizedMime, data);
+      return await writeLinuxClipboard(normalizedMime, data, signal);
     } catch {
       return false;
     }
@@ -163,15 +188,17 @@ export async function writeImageToOsClipboard(mimeType: string, data: Buffer): P
     // Inside the try so an fs failure (ENOSPC/EMFILE/EACCES) resolves to false —
     // the caller still receives a prepared trigger — instead of an unhandled
     // rejection (the call site is `void handlePasteClipboardImage(...)`).
+    signal?.throwIfAborted();
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "awt-clipboard-"));
+    signal?.throwIfAborted();
     const tmpPath = path.join(dir, `image.${fileExtensionForMime(normalizedMime)}`);
     switch (process.platform) {
       case "darwin":
         await fs.writeFile(tmpPath, data);
-        return await writeDarwinClipboard(tmpPath);
+        return await writeDarwinClipboard(tmpPath, signal);
       case "win32":
         await fs.writeFile(tmpPath, data);
-        return await writeWindowsClipboard(tmpPath);
+        return await writeWindowsClipboard(tmpPath, signal);
       default:
         return false;
     }
@@ -207,10 +234,11 @@ function imageMimeFromPath(filePath: string): string | null {
  * Coercing such a file-URL to «class PNGf» yields the generic file ICON, not the
  * image — so we must read the file's real bytes instead.
  */
-async function readDarwinClipboardFileUrl(): Promise<string | null> {
+async function readDarwinClipboardFileUrl(signal?: AbortSignal): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"], {
       timeout: 2000,
+      signal,
     });
     const filePath = stdout.trim();
     return filePath.length > 0 ? filePath : null;
@@ -220,7 +248,7 @@ async function readDarwinClipboardFileUrl(): Promise<string | null> {
   }
 }
 
-async function readDarwinClipboardPngf(): Promise<Buffer | null> {
+async function readDarwinClipboardPngf(signal?: AbortSignal): Promise<Buffer | null> {
   let dir: string | undefined;
   try {
     // mkdtemp inside the try: a rejection here must resolve to "no image", not
@@ -242,7 +270,7 @@ async function readDarwinClipboardPngf(): Promise<Buffer | null> {
         "-e",
         "close access f",
       ],
-      { timeout: 2000 },
+      { timeout: 2000, signal },
     );
     const data = await fs.readFile(tmpPath);
     return data.length > 0 ? data : null;
@@ -256,10 +284,10 @@ async function readDarwinClipboardPngf(): Promise<Buffer | null> {
   }
 }
 
-async function readDarwinClipboardImage(): Promise<{ mimeType: string; buffer: Buffer } | null> {
+async function readDarwinClipboardImage(signal?: AbortSignal): Promise<{ mimeType: string; buffer: Buffer } | null> {
   // Prefer a copied image FILE: the pasteboard holds a file-URL, and coercing it
   // to «class PNGf» would give the generic file icon rather than the content.
-  const filePath = await readDarwinClipboardFileUrl();
+  const filePath = await readDarwinClipboardFileUrl(signal);
   if (filePath) {
     const mimeType = imageMimeFromPath(filePath);
     if (!mimeType) {
@@ -279,11 +307,11 @@ async function readDarwinClipboardImage(): Promise<{ mimeType: string; buffer: B
   }
   // Bitmap clipboard content (screenshot-to-clipboard, copy-image-in-browser):
   // «class PNGf» coercion is the correct read here.
-  const buffer = await readDarwinClipboardPngf();
+  const buffer = await readDarwinClipboardPngf(signal);
   return buffer ? { mimeType: "image/png", buffer } : null;
 }
 
-async function readWindowsClipboardImage(): Promise<Buffer | null> {
+async function readWindowsClipboardImage(signal?: AbortSignal): Promise<Buffer | null> {
   let dir: string | undefined;
   try {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "awt-clipread-"));
@@ -299,6 +327,7 @@ async function readWindowsClipboardImage(): Promise<Buffer | null> {
     await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], {
       env: { ...process.env, AWT_CLIP_PATH: tmpPath },
       timeout: 5000,
+      signal,
     });
     const data = await fs.readFile(tmpPath);
     return data.length > 0 ? data : null;
@@ -317,19 +346,21 @@ async function readWindowsClipboardImage(): Promise<Buffer | null> {
  * never surfaces as `image/*` in the webview paste event). Returns null when no
  * image is present or the platform isn't supported here (Linux: webview probe).
  */
-export async function readImageFromOsClipboard(): Promise<{ mimeType: string; data: string } | null> {
+export async function readImageFromOsClipboard(
+  signal?: AbortSignal,
+): Promise<{ mimeType: string; data: string } | null> {
   let buffer: Buffer | null = null;
   let mimeType = "image/png";
 
   if (process.platform === "darwin") {
-    const result = await readDarwinClipboardImage();
+    const result = await readDarwinClipboardImage(signal);
     if (!result) {
       return null;
     }
     buffer = result.buffer;
     mimeType = result.mimeType;
   } else if (process.platform === "win32") {
-    buffer = await readWindowsClipboardImage();
+    buffer = await readWindowsClipboardImage(signal);
   } else {
     return null;
   }
@@ -356,7 +387,7 @@ export async function handlePasteOsClipboardImage(
   if (!tabId) {
     return null;
   }
-  const img = await readImageFromOsClipboard();
+  const img = await readImageFromOsClipboard(context.signal);
   if (!img?.data) {
     return null;
   }
@@ -375,6 +406,8 @@ export interface PasteClipboardImageContext {
   agentKind?: string;
   /** Platform of the extension host (where the CLI runs). Picks the PTY trigger. */
   platform?: NodeJS.Platform;
+  /** Queue-owned cancellation for the active physical clipboard operation. */
+  signal?: AbortSignal;
 }
 
 /** A successful webview-captured image preparation. */
@@ -415,7 +448,7 @@ export async function handlePasteClipboardImage(
   }
 
   const mimeType = payload.mimeType?.trim() || "image/png";
-  await writeImageToOsClipboard(mimeType, buffer);
+  await writeImageToOsClipboard(mimeType, buffer, context.signal);
 
   const platform = context.platform ?? process.platform;
   return { trigger: getImagePastePtyTrigger(context.agentKind, platform) };

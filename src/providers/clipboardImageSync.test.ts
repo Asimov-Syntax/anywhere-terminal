@@ -1,7 +1,12 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALT_V_PASTE, BRACKETED_EMPTY_PASTE, CTRL_V_PASTE, MAX_PASTE_IMAGE_BYTES } from "../shared/imagePasteTrigger";
-import { handlePasteClipboardImage, handlePasteOsClipboardImage, readImageFromOsClipboard } from "./clipboardImageSync";
+import {
+  CLIPBOARD_PROCESS_TIMEOUT_MS,
+  handlePasteClipboardImage,
+  handlePasteOsClipboardImage,
+  readImageFromOsClipboard,
+} from "./clipboardImageSync";
 
 const mocks = vi.hoisted(() => ({
   execFile: vi.fn(),
@@ -36,6 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -115,7 +121,7 @@ describe("handlePasteClipboardImage", () => {
     expect(process.platform).toBe("linux");
     expect(process.env.DISPLAY).toBe(":1");
     const proc = Object.assign(new EventEmitter(), {
-      stdin: Object.assign(new EventEmitter(), { end: vi.fn() }),
+      stdin: Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() }),
       kill: vi.fn(),
     });
     mocks.spawn.mockReturnValue(proc);
@@ -124,8 +130,9 @@ describe("handlePasteClipboardImage", () => {
       { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
       { platform: "linux" },
     );
-    await vi.waitFor(() => expect(proc.listenerCount("exit")).toBe(1));
-    proc.emit("exit", 0);
+    await vi.waitFor(() => expect(proc.listenerCount("close")).toBe(1));
+    proc.emit("spawn");
+    proc.emit("close", 0);
 
     await expect(paste).resolves.toEqual({ trigger: CTRL_V_PASTE });
     expect(mocks.mkdtemp).not.toHaveBeenCalled();
@@ -133,6 +140,65 @@ describe("handlePasteClipboardImage", () => {
       stdio: ["pipe", "ignore", "ignore"],
     });
     expect(proc.stdin.end).toHaveBeenCalledWith(Buffer.from(PNG_BASE64, "base64"));
+  });
+
+  it("kills a timed-out Wayland writer but waits for child close before resolving", async () => {
+    vi.useFakeTimers();
+    setPlatform("linux");
+    process.env.WAYLAND_DISPLAY = "wayland-0";
+    delete process.env.DISPLAY;
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() }),
+      kill: vi.fn(),
+    });
+    mocks.spawn.mockReturnValue(proc);
+
+    const paste = handlePasteClipboardImage(
+      { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
+      { platform: "linux" },
+    );
+    proc.emit("spawn");
+    let resolved = false;
+    void paste.then(() => {
+      resolved = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(CLIPBOARD_PROCESS_TIMEOUT_MS);
+    expect(proc.kill).toHaveBeenCalledTimes(1);
+    expect(proc.stdin.destroy).toHaveBeenCalledTimes(1);
+    expect(resolved).toBe(false);
+
+    proc.emit("close", null);
+    await expect(paste).resolves.toEqual({ trigger: CTRL_V_PASTE });
+  });
+
+  it("aborts a Wayland writer but keeps the preparation pending until child close", async () => {
+    setPlatform("linux");
+    process.env.WAYLAND_DISPLAY = "wayland-0";
+    delete process.env.DISPLAY;
+    const controller = new AbortController();
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() }),
+      kill: vi.fn(),
+    });
+    mocks.spawn.mockReturnValue(proc);
+
+    const paste = handlePasteClipboardImage(
+      { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
+      { platform: "linux", signal: controller.signal },
+    );
+    proc.emit("spawn");
+    let resolved = false;
+    void paste.then(() => {
+      resolved = true;
+    });
+    controller.abort();
+    await Promise.resolve();
+    expect(proc.kill).toHaveBeenCalledTimes(1);
+    expect(resolved).toBe(false);
+
+    proc.emit("close", null);
+    await expect(paste).resolves.toEqual({ trigger: CTRL_V_PASTE });
   });
 
   it("returns no preparation for malformed or empty image data", async () => {
