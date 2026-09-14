@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: type check / lint / test observed passing — `check-types` exit 0; `biome check src` exit 0 with 7 warnings; `test:unit` 340 files / 8,227 tests passed
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -47,4 +47,5 @@ Capacity boundary: 16 is the activation host's admitted metadata count. Browser 
 Native behavior: macOS Ctrl+V keeps immediate xterm-native `\x16`; only its extension-invoked browser probe and host preview read wait for grant and settle without a second trigger.
 Residuals: a read-only browser Clipboard API Promise may finish after logical expiry but its stale lease has no effect; immediate macOS Ctrl+V may consume clipboard state from an in-flight image operation; non-image clipboard operations in this extension, other VS Code windows, other extensions and external applications may mutate the OS clipboard; browser paste-event snapshots occur before host admission; a modal may open after a valid settlement post; PTY trigger write is the linearization point because the child CLI provides no clipboard-consumed acknowledgement. A canceled clipboard child keeps the lease until `close`; an OS process that cannot be killed may stall the queue rather than overlap a successor.
 Final plan attack: APPROVE — OBL-1 through OBL-9 supported; targeted re-check accepted child-close join, grant-before-browser-probe, immediate native Ctrl+V residual, and concrete disposal seams.
+Witnesses: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass; OBL-5 pass; OBL-6 pass; OBL-7 pass; OBL-8 pass; OBL-9 pass; max-pasted-image registry pass — 13 focused files / 295 tests passed on the final tree, including queue, process join, provider assembly, terminal authority, grant client, result validation and cross-provider serialization; full gate 340 files / 8,227 tests passed.
 Delivery order: build and independently review this successor to APPROVE, archive it, then return its evidence to `correlate-clipboard-image-commit` review continuation.
