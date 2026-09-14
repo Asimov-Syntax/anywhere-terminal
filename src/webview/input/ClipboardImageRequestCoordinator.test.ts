@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { MAX_PASTE_IMAGE_BYTES } from "../../shared/imagePasteTrigger";
 import {
   CLIPBOARD_IMAGE_REQUEST_TTL_MS,
   ClipboardImageRequestCoordinator,
@@ -230,5 +231,116 @@ describe("ClipboardImageRequestCoordinator", () => {
     );
     expect(pending(second.coordinator)).toHaveLength(0);
     expect(second.scheduler.timers.every((timer) => timer.cleared)).toBe(true);
+  });
+
+  it("validates image payloads before consuming and settles each valid result once", () => {
+    const { coordinator } = setup(["preview"]);
+    const postMessage = vi.fn();
+    coordinator.request("os-clipboard-preview", "tab-1", postMessage, (grant) => {
+      grant.postPreparation({ type: "requestClipboardImagePreview" });
+    });
+    acceptAndGrant(coordinator, "preview", "tab-1", "os-clipboard-preview", "lease-preview");
+    const identity = {
+      type: "clipboardImageResult" as const,
+      requestId: "preview",
+      hostLeaseId: "lease-preview",
+      tabId: "tab-1",
+      operationKind: "os-clipboard-preview" as const,
+      outcome: "hit" as const,
+      mimeType: "image/png",
+    };
+
+    expect(coordinator.consume({ ...identity, data: "%%%" })).toBeNull();
+    expect(pending(coordinator).get("preview")?.state).toBe("preparing");
+
+    const valid = { ...identity, data: "cG5n" };
+    expect(coordinator.consume(valid)).toBe(valid);
+    expect(coordinator.consume(valid)).toBeNull();
+    expect(coordinator.settleResult(valid, "complete")).toBe(true);
+    expect(coordinator.settleResult(valid, "complete")).toBe(false);
+    expect(postMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects decoded image payloads above 20 MiB without decoding them", () => {
+    const { coordinator } = setup(["preview"]);
+    const postMessage = vi.fn();
+    coordinator.request("os-clipboard-preview", "tab-1", postMessage, (grant) => {
+      grant.postPreparation({ type: "requestClipboardImagePreview" });
+    });
+    acceptAndGrant(coordinator, "preview", "tab-1", "os-clipboard-preview", "lease-preview");
+    const atobSpy = vi.spyOn(globalThis, "atob");
+    const oversizedBase64 = "A".repeat(Math.ceil((MAX_PASTE_IMAGE_BYTES + 1) / 3) * 4);
+
+    expect(
+      coordinator.consume({
+        type: "clipboardImageResult",
+        requestId: "preview",
+        hostLeaseId: "lease-preview",
+        tabId: "tab-1",
+        operationKind: "os-clipboard-preview",
+        outcome: "hit",
+        mimeType: "image/png",
+        data: oversizedBase64,
+      }),
+    ).toBeNull();
+    expect(atobSpy).not.toHaveBeenCalled();
+    expect(pending(coordinator).get("preview")?.state).toBe("preparing");
+  });
+
+  it("fires abandonment at 15,000 ms and stale same-id callbacks cannot consume a replacement", () => {
+    const { coordinator, scheduler } = setup(["same", "same"]);
+    const postMessage = vi.fn();
+    const firstAbandoned = vi.fn();
+    const replacementAbandoned = vi.fn();
+    coordinator.request(
+      "webview-captured",
+      "tab-1",
+      postMessage,
+      (grant) => {
+        grant.settle("drop");
+      },
+      firstAbandoned,
+    );
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "same",
+      hostLeaseId: "lease-one",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+    const staleTimer = scheduler.timers.at(-1)!;
+    expect(staleTimer.delayMs).toBe(CLIPBOARD_IMAGE_REQUEST_TTL_MS);
+    coordinator.handleGrant({
+      type: "clipboardImageGrant",
+      requestId: "same",
+      hostLeaseId: "lease-one",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+
+    coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn(), replacementAbandoned);
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "same",
+      hostLeaseId: "lease-two",
+      tabId: "tab-2",
+      operationKind: "os-clipboard-preview",
+    });
+    staleTimer.callback();
+
+    expect(firstAbandoned).not.toHaveBeenCalled();
+    expect(replacementAbandoned).not.toHaveBeenCalled();
+    expect(pending(coordinator).get("same")).toEqual(
+      expect.objectContaining({ state: "admitted", hostLeaseId: "lease-two" }),
+    );
+
+    scheduler.timers.at(-1)!.callback();
+    expect(replacementAbandoned).toHaveBeenCalledOnce();
+    expect(pending(coordinator)).toHaveLength(0);
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hostLeaseId: "lease-two", disposition: "drop" }),
+    );
   });
 });

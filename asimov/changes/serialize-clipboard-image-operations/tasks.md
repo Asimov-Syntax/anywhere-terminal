@@ -78,7 +78,7 @@
     - Verify: command pnpm exec vitest run src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/TerminalCaptureOwnership.test.ts src/webview/imagePasteBridge.test.ts
   - **Plan**: `src/webview/input/ClipboardImageRequestCoordinator.ts`, `src/webview/input/ClipboardImageRequestCoordinator.test.ts`, `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts`, `src/webview/imagePasteBridge.ts`, `src/webview/imagePasteBridge.test.ts`, `src/webview/messaging/MessageRouter.ts`, `src/webview/messaging/MessageRouter.test.ts`, `src/webview/main.ts` add provisional, admitted, granted, preparing, and result states; route admission and grant replies into that owner; permit one provisional unencoded item per webview; invoke `navigator.clipboard.read()`, normalization, and encoding only after grant; preserve immediate native macOS Ctrl+V; settle its queued preview hit or miss without a second trigger; and drop on text supersession or probe permission failure.
 
-- [ ] 3_2 Validate results and abandonment before consumption
+- [x] 3_2 Validate results and abandonment before consumption — verified: pnpm exec vitest run src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: 3_1
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-result-validation, clipboard-image-expiry-and-revocation}; design.md D7; design.md OBL-4, design.md OBL-7; correlate-clipboard-image-commit/.reviews/round-1.md#{F002, F004}
   - **Boundary**: No host queue algorithm, message-union cleanup, modal definition, non-image clipboard behavior, or preview-cache capacity change.

@@ -627,4 +627,44 @@ describe("correlated clipboard-image result settlement", () => {
     ]);
     expect(harness.add).not.toHaveBeenCalled();
   });
+
+  it("settles valid cache failures without suppressing Windows commit or emitting preview input", () => {
+    const harness = resultHarness(["windows", "preview"]);
+    harness.prepare("windows", "pane-a", "os-clipboard-paste");
+    harness.prepare("preview", "pane-b", "os-clipboard-preview");
+    harness.add.mockImplementation(() => {
+      throw new Error("cache full");
+    });
+
+    harness.handleResult({
+      type: "clipboardImageResult",
+      requestId: "windows",
+      hostLeaseId: "lease-windows",
+      tabId: "pane-a",
+      operationKind: "os-clipboard-paste",
+      outcome: "hit",
+      mimeType: "image/png",
+      data: "cG5n",
+      trigger: "windows-trigger",
+    });
+    harness.handleResult({
+      type: "clipboardImageResult",
+      requestId: "preview",
+      hostLeaseId: "lease-preview",
+      tabId: "pane-b",
+      operationKind: "os-clipboard-preview",
+      outcome: "hit",
+      mimeType: "image/png",
+      data: "cG5n",
+    });
+
+    const settlements = harness.postMessage.mock.calls
+      .map(([message]) => message as { type?: string; requestId?: string; disposition?: string })
+      .filter((message) => message.type === "clipboardImageSettlement");
+    expect(settlements).toEqual([
+      expect.objectContaining({ requestId: "windows", disposition: "commit" }),
+      expect.objectContaining({ requestId: "preview", disposition: "complete" }),
+    ]);
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "input" }));
+  });
 });

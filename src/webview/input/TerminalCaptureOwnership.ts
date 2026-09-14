@@ -133,8 +133,13 @@ export function createClipboardImageResultHandler(
       return;
     }
 
-    options.getPastedImageStore(result.tabId)?.add(file);
-    options.clipboardImageRequests.settleResult(result, "complete");
+    try {
+      options.getPastedImageStore(result.tabId)?.add(file);
+    } catch {
+      // A preview cache failure still completes this terminal-inert operation.
+    } finally {
+      options.clipboardImageRequests.settleResult(result, "complete");
+    }
   };
 }
 
@@ -272,7 +277,8 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
         return;
       }
       const operationKind = nativeDelivers ? "os-clipboard-preview" : "webview-captured";
-      pasteProbeRequestId = options.clipboardImageRequests.request(
+      let requestId: string | null = null;
+      requestId = options.clipboardImageRequests.request(
         operationKind,
         targetId,
         options.postMessage,
@@ -315,7 +321,13 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
           }
           await forwardImagePaste(file, grant, captureIsDenied);
         },
+        () => {
+          if (pasteProbeRequestId === requestId) {
+            pasteProbeRequestId = null;
+          }
+        },
       );
+      pasteProbeRequestId = requestId;
     }, PASTE_PROBE_DEBOUNCE_MS);
   };
 

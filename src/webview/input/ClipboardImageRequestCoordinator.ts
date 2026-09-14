@@ -1,3 +1,4 @@
+import { MAX_PASTE_IMAGE_BYTES } from "../../shared/imagePasteTrigger";
 import type {
   ClipboardImageAdmissionMessage,
   ClipboardImageAdmissionResultMessage,
@@ -63,7 +64,13 @@ export interface ClipboardImageRequestCoordinatorDeps {
   scheduler?: ClipboardImageRequestScheduler;
 }
 
-type ClipboardImageClientState = "provisional" | "abandoned-provisional" | "admitted" | "granted" | "preparing";
+type ClipboardImageClientState =
+  | "provisional"
+  | "abandoned-provisional"
+  | "admitted"
+  | "granted"
+  | "preparing"
+  | "result-received";
 
 interface PendingClipboardImageRequest {
   readonly token: symbol;
@@ -72,8 +79,11 @@ interface PendingClipboardImageRequest {
   readonly operationKind: ClipboardImageOperationKind;
   readonly postMessage: (message: ClipboardImageClientMessage) => void;
   onGrant: (context: ClipboardImageGrantContext) => void | Promise<void>;
+  readonly onAbandoned?: () => void;
   state: ClipboardImageClientState;
   hostLeaseId?: ClipboardImageHostLeaseId;
+  consumedResult?: LeasedClipboardImageResultMessage;
+  abandonmentNotified?: boolean;
   expiresAt: number;
   timer: Timer;
 }
@@ -94,6 +104,22 @@ function operationKindMatchesPreparation(
   );
 }
 
+function isValidBase64Image(data: unknown): data is string {
+  if (typeof data !== "string" || data.length === 0 || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
+    return false;
+  }
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  const decodedLength = (data.length / 4) * 3 - padding;
+  if (decodedLength <= 0 || decodedLength > MAX_PASTE_IMAGE_BYTES) {
+    return false;
+  }
+  try {
+    return atob(data).length === decodedLength;
+  } catch {
+    return false;
+  }
+}
+
 /** Webview-scoped owner for admission, deferred preparation, results, and settlement. */
 export class ClipboardImageRequestCoordinator {
   private readonly pending = new Map<string, PendingClipboardImageRequest>();
@@ -112,6 +138,7 @@ export class ClipboardImageRequestCoordinator {
     terminalId: string,
     postMessage: (message: ClipboardImageClientMessage) => void,
     onGrant: (context: ClipboardImageGrantContext) => void | Promise<void>,
+    onAbandoned?: () => void,
   ): string | null {
     if (!terminalId || this.hasProvisional()) {
       return null;
@@ -121,7 +148,7 @@ export class ClipboardImageRequestCoordinator {
       return null;
     }
 
-    const entry = this.createEntry(requestId, terminalId, operationKind, postMessage, onGrant);
+    const entry = this.createEntry(requestId, terminalId, operationKind, postMessage, onGrant, onAbandoned);
     this.pending.set(requestId, entry);
     try {
       postMessage({ type: "clipboardImageAdmission", requestId, tabId: terminalId, operationKind });
@@ -243,17 +270,28 @@ export class ClipboardImageRequestCoordinator {
     ) {
       return null;
     }
+    entry.consumedResult = result;
+    this.transition(entry, "result-received");
     return result;
   }
 
   settleResult(result: LeasedClipboardImageResultMessage, disposition: ClipboardImageSettlementDisposition): boolean {
     const entry = this.pending.get(result.requestId);
-    return !!entry && entry.hostLeaseId === result.hostLeaseId && this.postSettlement(entry, disposition);
+    return !!entry &&
+      entry.state === "result-received" &&
+      entry.hostLeaseId === result.hostLeaseId &&
+      entry.consumedResult === result &&
+      this.resultDispositionIsValid(result, disposition)
+      ? this.postSettlement(entry, disposition)
+      : false;
   }
 
   dispose(): void {
     for (const entry of [...this.pending.values()]) {
-      if (entry.hostLeaseId && (entry.state === "admitted" || entry.state === "granted")) {
+      if (
+        entry.hostLeaseId &&
+        (entry.state === "admitted" || entry.state === "granted" || entry.state === "result-received")
+      ) {
         this.postSettlement(entry, "drop");
       } else {
         this.clear(entry);
@@ -267,6 +305,7 @@ export class ClipboardImageRequestCoordinator {
     operationKind: ClipboardImageOperationKind,
     postMessage: (message: ClipboardImageClientMessage) => void,
     onGrant: (context: ClipboardImageGrantContext) => void | Promise<void>,
+    onAbandoned?: () => void,
   ): PendingClipboardImageRequest {
     const entry = {
       token: Symbol("clipboard-image-request"),
@@ -275,6 +314,7 @@ export class ClipboardImageRequestCoordinator {
       operationKind,
       postMessage,
       onGrant,
+      onAbandoned,
       state: "provisional" as const,
       expiresAt: 0,
       timer: undefined as Timer,
@@ -313,9 +353,28 @@ export class ClipboardImageRequestCoordinator {
       },
       settle: (disposition) => {
         const current = this.current(token, "granted");
-        return current ? this.postSettlement(current, disposition) : false;
+        if (!current || disposition === "commit") {
+          return false;
+        }
+        if (disposition === "complete" && current.operationKind !== "os-clipboard-preview") {
+          return false;
+        }
+        return this.postSettlement(current, disposition);
       },
     };
+  }
+
+  private resultDispositionIsValid(
+    result: LeasedClipboardImageResultMessage,
+    disposition: ClipboardImageSettlementDisposition,
+  ): boolean {
+    if (disposition === "drop") {
+      return true;
+    }
+    if (result.operationKind === "os-clipboard-preview") {
+      return disposition === "complete";
+    }
+    return disposition === "commit" && result.outcome === "hit";
   }
 
   private postSettlement(
@@ -357,7 +416,11 @@ export class ClipboardImageRequestCoordinator {
       if (current?.token !== token || current.expiresAt !== expiresAt) {
         return;
       }
-      if (current.hostLeaseId && (current.state === "admitted" || current.state === "granted")) {
+      this.notifyAbandoned(current);
+      if (
+        current.hostLeaseId &&
+        (current.state === "admitted" || current.state === "granted" || current.state === "result-received")
+      ) {
         this.postSettlement(current, "drop");
       } else {
         this.clear(current);
@@ -369,7 +432,11 @@ export class ClipboardImageRequestCoordinator {
     if (this.clock() < entry.expiresAt) {
       return false;
     }
-    if (entry.hostLeaseId && (entry.state === "admitted" || entry.state === "granted")) {
+    this.notifyAbandoned(entry);
+    if (
+      entry.hostLeaseId &&
+      (entry.state === "admitted" || entry.state === "granted" || entry.state === "result-received")
+    ) {
       this.postSettlement(entry, "drop");
     } else {
       this.clear(entry);
@@ -395,6 +462,18 @@ export class ClipboardImageRequestCoordinator {
     return false;
   }
 
+  private notifyAbandoned(entry: PendingClipboardImageRequest): void {
+    if (entry.abandonmentNotified) {
+      return;
+    }
+    entry.abandonmentNotified = true;
+    try {
+      entry.onAbandoned?.();
+    } catch {
+      // Expiry still retires the request when observer cleanup throws.
+    }
+  }
+
   private clear(entry: PendingClipboardImageRequest): void {
     if (this.pending.get(entry.requestId)?.token !== entry.token) {
       return;
@@ -408,18 +487,37 @@ export class ClipboardImageRequestCoordinator {
       return false;
     }
     const result = value as Record<string, unknown>;
-    return (
-      result.type === "clipboardImageResult" &&
-      typeof result.requestId === "string" &&
-      result.requestId.length > 0 &&
-      typeof result.hostLeaseId === "string" &&
-      result.hostLeaseId.length > 0 &&
-      typeof result.tabId === "string" &&
-      result.tabId.length > 0 &&
-      (result.operationKind === "webview-captured" ||
-        result.operationKind === "os-clipboard-preview" ||
-        result.operationKind === "os-clipboard-paste") &&
-      (result.outcome === "hit" || result.outcome === "miss")
-    );
+    if (
+      result.type !== "clipboardImageResult" ||
+      typeof result.requestId !== "string" ||
+      result.requestId.length === 0 ||
+      typeof result.hostLeaseId !== "string" ||
+      result.hostLeaseId.length === 0 ||
+      typeof result.tabId !== "string" ||
+      result.tabId.length === 0 ||
+      (result.outcome !== "hit" && result.outcome !== "miss")
+    ) {
+      return false;
+    }
+    if (result.operationKind === "webview-captured") {
+      return result.outcome === "miss" || (typeof result.trigger === "string" && result.trigger.length > 0);
+    }
+    if (result.operationKind === "os-clipboard-preview") {
+      return (
+        result.outcome === "miss" ||
+        (typeof result.mimeType === "string" && result.mimeType.length > 0 && isValidBase64Image(result.data))
+      );
+    }
+    if (result.operationKind === "os-clipboard-paste") {
+      return (
+        result.outcome === "miss" ||
+        (typeof result.mimeType === "string" &&
+          result.mimeType.length > 0 &&
+          isValidBase64Image(result.data) &&
+          typeof result.trigger === "string" &&
+          result.trigger.length > 0)
+      );
+    }
+    return false;
   }
 }
