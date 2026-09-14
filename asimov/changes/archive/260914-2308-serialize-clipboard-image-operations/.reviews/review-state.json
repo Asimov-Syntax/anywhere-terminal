@@ -1,0 +1,48 @@
+{
+  "rounds": [
+    {
+      "round": 1,
+      "mode": "discovery",
+      "blocking": 2,
+      "verdict": "BLOCK",
+      "at": 1789400584817,
+      "elapsedMs": 1047387,
+      "specialists": 6
+    },
+    {
+      "round": 2,
+      "mode": "verification",
+      "blocking": 2,
+      "verdict": "BLOCK",
+      "at": 1789402919432,
+      "elapsedMs": 545738,
+      "specialists": 5
+    },
+    {
+      "round": 3,
+      "mode": "discovery",
+      "blocking": 2,
+      "verdict": "BLOCK",
+      "at": 1789424751457,
+      "elapsedMs": 3684110,
+      "specialists": 6
+    },
+    {
+      "round": 4,
+      "mode": "verification",
+      "blocking": 0,
+      "verdict": "APPROVE",
+      "at": 1789426730960,
+      "elapsedMs": 216609,
+      "specialists": 2
+    }
+  ],
+  "overrides": [
+    {
+      "round": 4,
+      "kind": "extension",
+      "reason": "verify bounded generated-PNG reads and normalized/base64 preallocation guards for F006/F007",
+      "at": 1789426514296
+    }
+  ]
+}

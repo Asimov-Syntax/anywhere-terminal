@@ -14,7 +14,7 @@
       "windows": [
         {
           "from": 1789385875796,
-          "to": null
+          "to": 1789427319887
         }
       ],
       "phases": [
@@ -40,7 +40,7 @@
         }
       ],
       "firstAt": 1789385875796,
-      "lastAt": 1789426750571,
+      "lastAt": 1789427306437,
       "buckets": [
         {
           "runtime": "claude",
@@ -317,12 +317,12 @@
           "phase": "plan",
           "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 424,
-          "inputTokens": 1649545,
-          "outputTokens": 228748,
-          "reasoningTokens": 119376,
+          "messages": 432,
+          "inputTokens": 1655156,
+          "outputTokens": 230546,
+          "reasoningTokens": 119830,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 91257728,
+          "cacheReadTokens": 93541888,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
