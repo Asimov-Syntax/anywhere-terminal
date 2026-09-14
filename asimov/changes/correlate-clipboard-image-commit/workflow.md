@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: check-types passed; check-mode Biome passed with 7 untouched warnings; test:unit passed 337 files / 8175 tests; focused witnesses passed 149/149
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -42,3 +42,7 @@ Residual boundary: an OS clipboard primitive already started may settle and gene
 Plan attack: oracle BLOCK B1–B4 accepted — ledger evidence, legacy replies, correlation lifecycle and production-boundary witness revised; WARN W1–W3 and S1 accepted — timeout premise corrected, linearization explicitly approved, payload caps and Windows cache-failure ordering funded.
 Oracle disposition: OBL-1 through OBL-5 remain unresolved until target code and the declared production witnesses exist; no planned test is treated as present evidence.
 Build baseline: approved plan commit `d8131219`; no production drift from `Planned at` (`df9f5c90`) before task 1_1.
+Commits: `ccc949c3` task 1_1; `5c302353` task 2_1; `60bf9c84` task 3_1; `8b2b4963` task 3_2; `4a946c33` task 4_1; `8a4f97ea` source-byte verification correction.
+Witnesses: OBL-1 pass — both provider/helper suites prove prepare-only results; OBL-2 pass — modal result consumption, replay and legacy-route inertness; OBL-3 pass — exact identity/kind/deadline/single-use coordinator; OBL-4 pass — all three paths, both providers, trigger/cap and Windows cache-failure cases; OBL-5 pass — 15,000 ms consume-time expiry plus settlement/disposal timer cleanup. Focused aggregate: 8 files / 149 tests.
+Evidence reconciliation: task 3_1 later shared-file edits from task 3_2 were covered by the final 149-test focused run; task 1_1 and 2_1 test-only control-byte corrections were covered by 77 focused tests and the full gate.
+Gate note: first full test run failed only `sourceBytes.test.ts` because three new tests contained literal Ctrl+V bytes; escaped as `\\x16`, then source hygiene passed 3/3 and full test:unit passed 337 files / 8175 tests.
