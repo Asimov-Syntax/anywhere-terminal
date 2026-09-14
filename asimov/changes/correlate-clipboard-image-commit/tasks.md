@@ -44,7 +44,7 @@
 
 ## 4. Reconcile the documented flow
 
-- [ ] 4_1 Document the correlated preparation and commit boundary
+- [x] 4_1 Document the correlated preparation and commit boundary — verified: manual — Reviewed docs/design/keyboard-input.md: all three correlated request paths, 15-second identity/expiry, legacy reply inertness, host prepare-only behavior, consume-before-modal-check, Windows cache-failure ordering, and linearized generic input commit match production.
   - **Deps**: 3_2
   - **Refs**: specs/input-handler/spec.md#{correlated-clipboard-image-result, modal-gated-clipboard-image-commit, prepare-only-host-clipboard-handling, windows-clipboard-image-commit-resilience}; design.md D1, design.md D2, design.md D3, design.md D5; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:

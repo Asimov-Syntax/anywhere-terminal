@@ -12,7 +12,7 @@ Keyboard input reaches the shell through **three** layers, in this order:
 
 Anything none of them claims falls through to xterm → `onData` → `postMessage({type:'input'})` → `pty.write()`.
 
-Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. The shared policy and adapters live in `input/TerminalCaptureOwnership.ts:24-278` and are installed from `main.ts:1443-1453`.
+Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. The shared policy, adapters and correlated result commit live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
 
 ### Reference Sources
 - VS Code: `terminalInstance.ts` (custom key handler, bracketed paste)
@@ -22,7 +22,7 @@ Layer 1 exists because xterm's handler only sees events routed to its own textar
 
 ## 2. Layer 1 — Document Capture Adapters
 
-`input/TerminalCaptureOwnership.ts:96-278`, installed with `capture: true` from `main.ts:1443-1453`.
+`input/TerminalCaptureOwnership.ts`, installed with `capture: true` from `main.ts`.
 
 Before resolving a terminal target, all three production ingress paths apply one ownership order:
 
@@ -150,18 +150,29 @@ On macOS the platform modifier is `metaKey`, so plain **Ctrl+C always** reaches 
 
 ## 6. Paste Handling
 
-Text paste is xterm's job; image paste is ours. The shared capture adapters decide the split (`input/TerminalCaptureOwnership.ts:187-278`) after ownership allows the event. Denial occurs before clipboard inspection, timers, target lookup, cache mutation, native-paste cancellation or messages. Allowed deferred image work rechecks active-modal state at timer entry and after async returns before cache or messaging — full details in `flow-clipboard.md`.
+Text paste is xterm's job; image paste is ours. The shared capture adapters decide the split (`input/TerminalCaptureOwnership.ts`) after ownership allows the event. Denial occurs before clipboard inspection, timers, target lookup, cache mutation, native-paste cancellation or messages. Allowed deferred image work rechecks active-modal state at timer entry and after webview async returns.
+
+Every host-bound image operation registers `{requestId, tabId, operationKind, expiresAt}` immediately before posting. The coordinator retains no image bytes and accepts a result only when request, terminal, kind and the 15,000 ms deadline match. A matching hit or miss is consumed before the modal recheck, so a modal-denied result remains ineffective if replayed after the modal closes. Malformed, mismatched, expired, duplicate and legacy uncorrelated `clipboardImagePreview` / `osClipboardPasteMiss` messages produce no cache or input effect.
+
+The extension host now prepares results only: it reads or writes the OS clipboard and selects the CLI/platform trigger, then returns `clipboardImageResult` to the originating webview without writing the PTY. A modal-free correlated result commits synchronously in the webview: captured-image results post their trigger, macOS preview results cache only, and Windows host-paste results cache then post their trigger. Windows cache failure is isolated so it cannot suppress the authorized trigger. The generic `input` post is the linearization point; an OS clipboard primitive already started or generic host delivery may finish after that point.
 
 ```mermaid
 flowchart TD
-    A["Cmd+V / Ctrl+V"] --> B["customKeyEventHandler 'v' → false"]
-    A --> Z["ownership-gated keydown capture:<br>isPasteShortcut() → debounced clipboard probe"]
-    B --> C["browser fires native paste on xterm's textarea"]
-    C --> D{"clipboardData has image/*?"}
-    D -->|yes| E["preventDefault + cache blob + forwardImagePaste"]
-    D -->|"no, has text/plain"| F["cancel the probe;<br>let xterm paste natively (bracketed paste, EOL normalization)"]
-    D -->|"no image, no text, Windows"| G["preventDefault + postMessage pasteOsClipboardImage"]
-    F --> H["onData → postMessage → pty.write()"]
+    A["Cmd+V / Ctrl+V"] --> B["ownership-gated keydown/paste capture"]
+    B --> C{"clipboard input"}
+    C -->|"text/plain"| D["xterm native paste → onData → input"]
+    C -->|"webview image"| E["cache blob + encode"]
+    C -->|"macOS host preview"| F["debounced OS preview request"]
+    C -->|"Windows empty paste"| G["OS image-paste request"]
+    E --> H["register requestId + post"]
+    F --> H
+    G --> H
+    H --> I["host clipboard preparation only"]
+    I --> J["correlated clipboardImageResult"]
+    J --> K["consume match + deadline"]
+    K --> L{"semantic modal active?"}
+    L -->|yes| M["drop permanently"]
+    L -->|no| N["cache and/or generic input commit"]
 ```
 
 Keeping text on xterm's native path matches VS Code's built-in terminal and avoids re-implementing bracketed paste and line-ending normalization.
@@ -390,10 +401,12 @@ interface TerminalLike {                            // InputHandler.ts:17
 
 | Location | Role |
 |---|---|
-| `src/webview/input/TerminalCaptureOwnership.ts` | Layer-1 ownership policy, raw shortcuts and clipboard-image capture adapters |
+| `src/webview/input/TerminalCaptureOwnership.ts` | Layer-1 ownership policy, capture adapters and modal-gated clipboard-image result commit |
+| `src/webview/input/ClipboardImageRequestCoordinator.ts` | Bounded request identity, deadline and single-use result correlation |
 | `src/webview/InputHandler.ts` | `createKeyEventHandler()` factory — layer 2 |
-| `src/webview/main.ts:1432-1460` | Composition tracking, layer-1 adapter installation and layer-3 tab cycling |
-| `src/webview/imagePasteBridge.ts` | Clipboard-image extraction, probing, encoding and modal-aware forwarding |
+| `src/webview/main.ts` | Composition tracking, coordinator/result wiring, layer-1 installation and layer-3 tab cycling |
+| `src/webview/imagePasteBridge.ts` | Clipboard-image extraction, probing, encoding and correlated captured-image forwarding |
+| `src/providers/clipboardImageSync.ts` | OS clipboard preparation and host-owned CLI/platform trigger selection |
 | `src/webview/TabBarUtils.ts:500-528` | `handleTabKeyboardShortcut()` |
 | `src/webview/tabRenameOverlay.ts:94-121` | Rename-overlay key sink — §7b |
 | `src/webview/imagePasteBridge.ts:47` | `isPasteShortcut()` |
