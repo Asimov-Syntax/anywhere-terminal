@@ -101,9 +101,7 @@ describe("handlePasteClipboardImage", () => {
     ).resolves.toEqual({ trigger: ALT_V_PASTE });
   });
 
-  it("prepares a trigger when the OS clipboard write fails", async () => {
-    // An fs failure remains a completed preparation: callers decide whether to
-    // commit its returned trigger after their own ownership revalidation.
+  it("returns no preparation when the OS clipboard write fails", async () => {
     mocks.mkdtemp.mockRejectedValue(new Error("ENOSPC"));
 
     await expect(
@@ -111,7 +109,7 @@ describe("handlePasteClipboardImage", () => {
         { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
         { agentKind: "codex", platform: "darwin" },
       ),
-    ).resolves.toEqual({ trigger: CTRL_V_PASTE });
+    ).resolves.toBeNull();
   });
 
   it("uses xclip without waiting for its background clipboard owner on Linux X11", async () => {
@@ -169,7 +167,7 @@ describe("handlePasteClipboardImage", () => {
     expect(resolved).toBe(false);
 
     proc.emit("close", null);
-    await expect(paste).resolves.toEqual({ trigger: CTRL_V_PASTE });
+    await expect(paste).resolves.toBeNull();
   });
 
   it("aborts a Wayland writer but keeps the preparation pending until child close", async () => {
@@ -198,7 +196,7 @@ describe("handlePasteClipboardImage", () => {
     expect(resolved).toBe(false);
 
     proc.emit("close", null);
-    await expect(paste).resolves.toEqual({ trigger: CTRL_V_PASTE });
+    await expect(paste).resolves.toBeNull();
   });
 
   it("returns no preparation for malformed or empty image data", async () => {

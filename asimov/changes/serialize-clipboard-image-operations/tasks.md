@@ -58,7 +58,7 @@
     - Verify: command pnpm exec vitest run src/providers/TerminalEditorProvider.test.ts src/providers/TerminalPanelSerializer.test.ts src/extension.clipboardQueueAssembly.test.ts
   - **Plan**: `src/extension.ts`, `src/extension.clipboardQueueAssembly.test.ts`, `src/providers/TerminalViewProvider.ts`, `src/providers/TerminalEditorProvider.ts`, `src/providers/TerminalEditorProvider.test.ts`, `src/providers/TerminalPanelSerializer.ts`, `src/providers/TerminalPanelSerializer.test.ts` construct and dispose one queue, then thread it through sidebar, panel, cold editor, reopen, revive, and serializer paths with no optional or private queue fallback.
 
-- [ ] 2_3 Drop captured-image preparation when clipboard write fails
+- [x] 2_3 Drop captured-image preparation when clipboard write fails — verified: pnpm exec vitest run src/providers/clipboardImageSync.test.ts src/providers/TerminalViewProvider.test.ts src/providers/TerminalEditorProvider.test.ts exit 0
   - **Deps**: 2_2
   - **Refs**: specs/input-handler/spec.md#captured-image-clipboard-write-failure; design.md D7; design.md OBL-8; correlate-clipboard-image-commit/.reviews/round-1.md F001
   - **Boundary**: No successful trigger mapping, OS read behavior, queue capacity, or webview settlement behavior change.

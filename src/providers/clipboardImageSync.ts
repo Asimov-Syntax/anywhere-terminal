@@ -163,9 +163,8 @@ async function writeWindowsClipboard(tmpPath: string, signal?: AbortSignal): Pro
 }
 
 /**
- * Write image bytes to the OS clipboard. Returns false when no supported tool
- * is available — callers should still prepare the PTY paste trigger (the image
- * may already be on the clipboard from an external copy).
+ * Write image bytes to the OS clipboard. Returns false when the operation did
+ * not establish clipboard ownership; callers must not retain a PTY trigger.
  */
 export async function writeImageToOsClipboard(mimeType: string, data: Buffer, signal?: AbortSignal): Promise<boolean> {
   if (data.length === 0) {
@@ -185,9 +184,8 @@ export async function writeImageToOsClipboard(mimeType: string, data: Buffer, si
   try {
     // Private per-write dir (mkdtemp is 0700) instead of a predictable name in the
     // shared tmpdir — closes the symlink-swap race on multi-user /tmp (CWE-377).
-    // Inside the try so an fs failure (ENOSPC/EMFILE/EACCES) resolves to false —
-    // the caller still receives a prepared trigger — instead of an unhandled
-    // rejection (the call site is `void handlePasteClipboardImage(...)`).
+    // Inside the try so an fs failure (ENOSPC/EMFILE/EACCES) resolves to false
+    // instead of escaping as an unhandled rejection.
     signal?.throwIfAborted();
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "awt-clipboard-"));
     signal?.throwIfAborted();
@@ -448,7 +446,9 @@ export async function handlePasteClipboardImage(
   }
 
   const mimeType = payload.mimeType?.trim() || "image/png";
-  await writeImageToOsClipboard(mimeType, buffer, context.signal);
+  if (!(await writeImageToOsClipboard(mimeType, buffer, context.signal))) {
+    return null;
+  }
 
   const platform = context.platform ?? process.platform;
   return { trigger: getImagePastePtyTrigger(context.agentKind, platform) };

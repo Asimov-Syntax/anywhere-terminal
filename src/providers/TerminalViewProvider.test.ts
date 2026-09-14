@@ -333,6 +333,54 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
     });
     expect(write).toHaveBeenCalledWith("\x16");
     expect(queue.size).toBe(0);
+
+    clipboardImageSyncMocks.handlePasteClipboardImage.mockResolvedValue(null);
+    messageHandlers[0]?.({
+      type: "clipboardImageAdmission",
+      requestId: "failed-captured",
+      tabId,
+      operationKind: "webview-captured",
+    });
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "clipboardImageGrant", requestId: "failed-captured" }),
+      ),
+    );
+    const failedAdmission = postMessageSpy.mock.calls
+      .map(([message]) => message)
+      .find(
+        (message) =>
+          message.type === "clipboardImageAdmissionResult" &&
+          message.status === "accepted" &&
+          message.requestId === "failed-captured",
+      );
+    messageHandlers[0]?.({
+      type: "pasteClipboardImage",
+      requestId: "failed-captured",
+      hostLeaseId: failedAdmission.hostLeaseId,
+      tabId,
+      mimeType: "image/png",
+      data: "cG5n",
+    });
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "clipboardImageResult",
+          requestId: "failed-captured",
+          hostLeaseId: failedAdmission.hostLeaseId,
+          outcome: "miss",
+        }),
+      ),
+    );
+    messageHandlers[0]?.({
+      type: "clipboardImageSettlement",
+      requestId: "failed-captured",
+      hostLeaseId: failedAdmission.hostLeaseId,
+      tabId,
+      operationKind: "webview-captured",
+      disposition: "commit",
+    });
+    expect(write).toHaveBeenCalledTimes(1);
     sm.dispose();
   });
 
