@@ -133,6 +133,34 @@ describe("SessionManager shell-fallback respawn (vault agent sessions)", () => {
     sm.dispose();
   });
 
+  it("rotates terminal input authority when the fallback PTY replaces the agent", () => {
+    const sm = newSM();
+    const webview = mockWebview();
+    const id = sm.createSession("sidebar", webview, {
+      shell: "claude",
+      shellArgs: ["--resume", "x"],
+      isAgentLaunch: true,
+    });
+    const staleAuthority = sm.captureTerminalInputAuthority(id, "sidebar", webview)!;
+    const oldPty = sm.getSession(id)!.pty;
+    const oldWrite = vi.spyOn(oldPty, "write");
+
+    mockPtySessions[0].onExit?.(0);
+    const currentPty = sm.getSession(id)!.pty;
+    const currentWrite = vi.spyOn(currentPty, "write");
+
+    expect(currentPty).not.toBe(oldPty);
+    expect(sm.isTerminalInputAuthorityCurrent(staleAuthority)).toBe(false);
+    expect(sm.writeWithTerminalInputAuthority(staleAuthority, "stale")).toBe(false);
+    expect(oldWrite).not.toHaveBeenCalled();
+    expect(currentWrite).not.toHaveBeenCalled();
+
+    const currentAuthority = sm.captureTerminalInputAuthority(id, "sidebar", webview)!;
+    expect(sm.writeWithTerminalInputAuthority(currentAuthority, "fresh")).toBe(true);
+    expect(currentWrite).toHaveBeenCalledWith("fresh");
+    sm.dispose();
+  });
+
   it("the fallback shell exiting closes the tab normally (one-shot, no re-respawn)", () => {
     const sm = newSM();
     const webview = mockWebview();

@@ -29,7 +29,7 @@
     - Verify: command pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts src/providers/clipboardImageSync.test.ts
   - **Plan**: `src/providers/ClipboardImageOperationQueue.ts`, `src/providers/ClipboardImageOperationQueue.test.ts`, `src/providers/clipboardImageSync.ts`, `src/providers/clipboardImageSync.test.ts` pass queue abort into clipboard helpers; add finite Wayland and X11 process deadlines; request termination on timeout, cancellation, or disposal; resolve only after spawn error or child `close`; and prove a kill request alone never grants the successor.
 
-- [ ] 1_4 Bind terminal input to owning view and PTY incarnation
+- [x] 1_4 Bind terminal input to owning view and PTY incarnation — verified: pnpm exec vitest run src/session/SessionManager.test.ts src/session/SessionManager.exit.test.ts exit 0
   - **Deps**: 1_3
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-settlement-ownership, clipboard-image-commit-association}; design.md D5; design.md OBL-3
   - **Boundary**: No generic input-route migration, session-id format change, persisted schema change, provider message routing, or agent-hook authority reuse.

@@ -55,6 +55,8 @@ export interface TerminalSession {
   viewId: string;
   /** The PTY process wrapper */
   pty: PtySession;
+  /** Host-only identity for the current PTY instance; rotated whenever the PTY is replaced. */
+  inputIncarnation: object;
   /** Display name: "Terminal 1", "Terminal 2", etc. */
   name: string;
   /**

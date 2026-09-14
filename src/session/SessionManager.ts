@@ -61,6 +61,20 @@ const SCROLLBACK_MAX_SIZE = 512 * 1024;
 /** Default grace window between an editor panel disposing and the underlying PTY being destroyed. */
 const DEFAULT_GRACE_DESTROY_MS = 5000;
 
+declare const terminalInputAuthorityBrand: unique symbol;
+
+/** Opaque host-issued authority for one view, webview, session, and PTY incarnation. */
+export interface TerminalInputAuthority {
+  readonly [terminalInputAuthorityBrand]: true;
+}
+
+interface TerminalInputAuthorityRecord {
+  sessionId: string;
+  viewId: string;
+  webview: MessageSender;
+  incarnation: object;
+}
+
 // ─── Options ────────────────────────────────────────────────────────
 
 /**
@@ -123,6 +137,9 @@ export interface SessionManagerOptions {
 export class SessionManager {
   /** All sessions indexed by session ID */
   private sessions = new Map<string, TerminalSession>();
+
+  /** Host-only authority records; unforgeable tokens are weakly held by callers. */
+  private readonly terminalInputAuthorities = new WeakMap<TerminalInputAuthority, TerminalInputAuthorityRecord>();
 
   /** View ID → ordered list of session IDs */
   private viewSessions = new Map<string, string[]>();
@@ -514,6 +531,7 @@ export class SessionManager {
       state: restoringExited ? "exited-preserved" : "live",
       viewId,
       pty,
+      inputIncarnation: Object.freeze({}),
       name,
       customName: hydratedCustomName,
       // Restored exited sessions surface read-only — keep them inactive so the
@@ -739,6 +757,7 @@ export class SessionManager {
     const wasOutputPaused = session.outputBuffer.isOutputPaused;
     session.outputBuffer.dispose(wasOutputPaused ? { flush: false } : undefined);
     session.pty = pty;
+    session.inputIncarnation = Object.freeze({});
     const nextBuffer = new OutputBuffer(id, webview, pty, (tabId, at) => this.paneEvidence?.markOutput(tabId, at));
     if (wasOutputPaused) {
       nextBuffer.pauseOutput();
@@ -765,6 +784,56 @@ export class SessionManager {
     void this.snapshots.flushSessionImmediate(id).catch((err) => {
       console.error(`[AnyWhere Terminal] persist fallback-shell identity failed for ${id}:`, err);
     });
+  }
+
+  /** Capture host authority for the current view, webview, session, and PTY. */
+  captureTerminalInputAuthority(
+    sessionId: string,
+    viewId: string,
+    webview: MessageSender,
+  ): TerminalInputAuthority | null {
+    const session = this.sessions.get(sessionId);
+    if (session?.state !== "live" || session.viewId !== viewId || session.webview !== webview) {
+      return null;
+    }
+
+    const authority = Object.freeze({}) as TerminalInputAuthority;
+    this.terminalInputAuthorities.set(authority, {
+      sessionId,
+      viewId,
+      webview,
+      incarnation: session.inputIncarnation,
+    });
+    return authority;
+  }
+
+  /** Whether a host-issued input authority still identifies the current PTY. */
+  isTerminalInputAuthorityCurrent(authority: TerminalInputAuthority): boolean {
+    return this.resolveTerminalInputAuthority(authority) !== undefined;
+  }
+
+  /** Revalidate and synchronously write to the PTY owned by this authority. */
+  writeWithTerminalInputAuthority(authority: TerminalInputAuthority, data: string): boolean {
+    const session = this.resolveTerminalInputAuthority(authority);
+    if (!session) {
+      return false;
+    }
+    session.pty.write(data);
+    return true;
+  }
+
+  private resolveTerminalInputAuthority(authority: TerminalInputAuthority): TerminalSession | undefined {
+    const record = this.terminalInputAuthorities.get(authority);
+    if (!record) {
+      return undefined;
+    }
+    const session = this.sessions.get(record.sessionId);
+    return session?.state === "live" &&
+      session.viewId === record.viewId &&
+      session.webview === record.webview &&
+      session.inputIncarnation === record.incarnation
+      ? session
+      : undefined;
   }
 
   /** Write input data to a session's PTY. Silent no-op for unknown session IDs. */

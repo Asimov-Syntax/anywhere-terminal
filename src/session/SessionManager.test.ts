@@ -481,6 +481,67 @@ describe("SessionManager: writeToSession", () => {
   });
 });
 
+describe("SessionManager: terminal input authority", () => {
+  it("writes only with host authority for the current view and webview", () => {
+    const sm = new SessionManager();
+    const webview = createMockWebview();
+    const foreignWebview = createMockWebview();
+    const viewId = "anywhereTerminal.sidebar";
+    const id = sm.createSession(viewId, webview);
+
+    expect(sm.captureTerminalInputAuthority(id, "foreign-view", webview)).toBeNull();
+    expect(sm.captureTerminalInputAuthority(id, viewId, foreignWebview)).toBeNull();
+    expect(sm.captureTerminalInputAuthority("foreign-session", viewId, webview)).toBeNull();
+
+    const authority = sm.captureTerminalInputAuthority(id, viewId, webview);
+    expect(authority).not.toBeNull();
+    expect(sm.isTerminalInputAuthorityCurrent(authority!)).toBe(true);
+    expect(sm.writeWithTerminalInputAuthority(authority!, "\x16")).toBe(true);
+    expect(mockPtySessions[0].write).toHaveBeenCalledWith("\x16");
+
+    sm.dispose();
+  });
+
+  it("rejects forged and webview-replaced authorities without writing", () => {
+    const sm = new SessionManager();
+    const webview = createMockWebview();
+    const replacement = createMockWebview();
+    const viewId = "anywhereTerminal.sidebar";
+    const id = sm.createSession(viewId, webview);
+    const authority = sm.captureTerminalInputAuthority(id, viewId, webview)!;
+
+    expect(sm.isTerminalInputAuthorityCurrent({} as typeof authority)).toBe(false);
+    expect(sm.writeWithTerminalInputAuthority({} as typeof authority, "forged")).toBe(false);
+
+    sm.updateWebviewForView(viewId, replacement);
+    expect(sm.isTerminalInputAuthorityCurrent(authority)).toBe(false);
+    expect(sm.writeWithTerminalInputAuthority(authority, "stale")).toBe(false);
+
+    const replacementAuthority = sm.captureTerminalInputAuthority(id, viewId, replacement)!;
+    expect(sm.writeWithTerminalInputAuthority(replacementAuthority, "fresh")).toBe(true);
+    expect(mockPtySessions[0].write).toHaveBeenCalledTimes(1);
+    expect(mockPtySessions[0].write).toHaveBeenCalledWith("fresh");
+
+    sm.dispose();
+  });
+
+  it("propagates a current PTY write failure without replaying it", () => {
+    const sm = new SessionManager();
+    const webview = createMockWebview();
+    const viewId = "anywhereTerminal.sidebar";
+    const id = sm.createSession(viewId, webview);
+    const authority = sm.captureTerminalInputAuthority(id, viewId, webview)!;
+    mockPtySessions[0].write.mockImplementationOnce(() => {
+      throw new Error("PTY write failed");
+    });
+
+    expect(() => sm.writeWithTerminalInputAuthority(authority, "\x16")).toThrow("PTY write failed");
+    expect(mockPtySessions[0].write).toHaveBeenCalledTimes(1);
+
+    sm.dispose();
+  });
+});
+
 // ─── resizeSession ──────────────────────────────────────────────────
 
 describe("SessionManager: resizeSession", () => {
