@@ -24,8 +24,8 @@ import { DragDropHandler } from "./DragDropHandler";
 import { mountEmptyScopeRegion } from "./emptyScopeRegion";
 import { FileTreeController } from "./fileTree/FileTreeController";
 import { FlowControl } from "./flow/FlowControl";
-import { base64ToBlob } from "./imagePasteBridge";
-import { createTerminalCaptureAdapters } from "./input/TerminalCaptureOwnership";
+import { ClipboardImageRequestCoordinator } from "./input/ClipboardImageRequestCoordinator";
+import { createClipboardImageResultHandler, createTerminalCaptureAdapters } from "./input/TerminalCaptureOwnership";
 import type { HoverPreviewThemeKind } from "./links/HoverPreviewController";
 import { preloadSyntaxHighlighter } from "./links/syntaxRenderer";
 import { createMessageRouter } from "./messaging/MessageRouter";
@@ -110,6 +110,7 @@ const hoverPreviewSettingsStore: { settings: HoverPreviewSettings } = {
 
 const vscode = acquireVsCodeApi();
 const store = new WebviewStateStore(vscode);
+const clipboardImageRequests = new ClipboardImageRequestCoordinator();
 const themeManager = new ThemeManager("sidebar");
 let isComposing = false;
 /**
@@ -696,6 +697,12 @@ const handleScrollbackDump = createScrollbackDumpHandler({
   createSerializeAddon: () => new SerializeAddon(),
 });
 
+const handleClipboardImageResult = createClipboardImageResultHandler({
+  clipboardImageRequests,
+  getPastedImageStore: (tabId) => factory.getPastedImageStore(tabId),
+  postMessage: (msg) => vscode.postMessage(msg),
+});
+
 // ─── Message Router ─────────────────────────────────────────────────
 
 const routeMessage = createMessageRouter({
@@ -1000,22 +1007,7 @@ const routeMessage = createMessageRouter({
     // drill-down reply (routed to that block); else top-level, matched by requestId.
     factory.fillSubagentPreview(msg.requestId, msg.detail, msg.error, msg.entryId);
   },
-  onClipboardImagePreview(msg) {
-    // Host-read fallback: cache bytes the webview Clipboard API couldn't see.
-    if (!msg.data) {
-      return;
-    }
-    const blob = base64ToBlob(msg.data, msg.mimeType);
-    if (!blob) {
-      return;
-    }
-    const file = new File([blob], "clipboard.png", { type: blob.type || "image/png" });
-    factory.getPastedImageStore(msg.tabId)?.add(file);
-  },
-  onOsClipboardPasteMiss(_msg) {
-    // Empty-paste host probe found no image. Text paste never reaches here
-    // (it stays on the native paste path); nothing to restore.
-  },
+  onClipboardImageResult: handleClipboardImageResult,
   onWorktreeTreeResponse(msg) {
     if (msg.tree) {
       const linked = new Set(
@@ -1440,7 +1432,7 @@ function bootstrap(): void {
 
   // Terminal-directed document-capture ingress shares one ownership policy.
   // Tab cycling stays on its independent listener below.
-  createTerminalCaptureAdapters({
+  const disposeCaptureAdapters = createTerminalCaptureAdapters({
     isMac,
     isWindows,
     isComposing: () => isComposing,
@@ -1450,7 +1442,9 @@ function bootstrap(): void {
     },
     getPastedImageStore: (targetId) => factory.getPastedImageStore(targetId),
     postMessage: (message) => vscode.postMessage(message),
+    clipboardImageRequests,
   }).install(document);
+  window.addEventListener("pagehide", disposeCaptureAdapters, { once: true });
 
   document.addEventListener("keydown", (e: KeyboardEvent) => {
     if (handleTabKeyboardShortcut(e, { terminals: store.terminals, activeTabId: store.activeTabId, switchTab })) {

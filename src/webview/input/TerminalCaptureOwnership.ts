@@ -1,5 +1,7 @@
 import { MAX_PASTE_IMAGE_BYTES } from "../../shared/imagePasteTrigger";
+import type { ClipboardImageResultMessage } from "../../types/messages";
 import {
+  base64ToBlob,
   clipboardEventHasPlainText,
   extractImageBlobFromClipboardItems,
   forwardImagePaste,
@@ -8,6 +10,7 @@ import {
   probeClipboardForImageBlob,
   shouldHostReadOsClipboardImage,
 } from "../imagePasteBridge";
+import type { ClipboardImageRequestCoordinator } from "./ClipboardImageRequestCoordinator";
 
 const PASTE_PROBE_DEBOUNCE_MS = 150;
 
@@ -79,6 +82,43 @@ export function allowsTerminalCapture(target: EventTarget | null): boolean {
   return !element || isXtermCaptureTarget(element) || !isEditableTarget(element);
 }
 
+export interface ClipboardImageResultHandlerOptions {
+  clipboardImageRequests: ClipboardImageRequestCoordinator;
+  getPastedImageStore: (targetId: string) => { add(file: File): void } | undefined;
+  postMessage: (message: unknown) => void;
+  hasActiveSemanticModal?: () => boolean;
+}
+
+/** Commit one matching live preparation result after semantic-modal revalidation. */
+export function createClipboardImageResultHandler(
+  options: ClipboardImageResultHandlerOptions,
+): (message: ClipboardImageResultMessage) => void {
+  const modalOwnsInput = options.hasActiveSemanticModal ?? hasActiveSemanticModal;
+
+  return (message): void => {
+    const result = options.clipboardImageRequests.consume(message);
+    if (!result || modalOwnsInput() || result.outcome === "miss") {
+      return;
+    }
+
+    if (result.operationKind === "webview-captured") {
+      options.postMessage({ type: "input", tabId: result.tabId, data: result.trigger });
+      return;
+    }
+
+    const blob = base64ToBlob(result.data, result.mimeType);
+    if (!blob) {
+      return;
+    }
+    const file = new File([blob], "clipboard.png", { type: blob.type || "image/png" });
+    options.getPastedImageStore(result.tabId)?.add(file);
+
+    if (result.operationKind === "os-clipboard-paste") {
+      options.postMessage({ type: "input", tabId: result.tabId, data: result.trigger });
+    }
+  };
+}
+
 export interface TerminalCaptureAdaptersOptions {
   isMac: boolean;
   isWindows: boolean;
@@ -86,6 +126,7 @@ export interface TerminalCaptureAdaptersOptions {
   getActiveTerminalTargetId: () => string | null;
   getPastedImageStore: (targetId: string) => { add(file: File): void } | undefined;
   postMessage: (message: unknown) => void;
+  clipboardImageRequests: ClipboardImageRequestCoordinator;
 }
 
 /**
@@ -102,9 +143,11 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
   const imagePasteDeduper = new ImagePasteDeduper();
   let pasteProbeGeneration = 0;
   let pasteProbeTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  const captureIsDenied = (): boolean => disposed || hasActiveSemanticModal();
 
   const handleImagePasteBlob = (blob: File, targetId: string, forward = true): void => {
-    if (hasActiveSemanticModal()) {
+    if (captureIsDenied()) {
       return;
     }
     if (blob.size > MAX_PASTE_IMAGE_BYTES) {
@@ -114,7 +157,7 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
     options.getPastedImageStore(targetId)?.add(blob);
     imagePasteDeduper.markHandled();
     if (forward) {
-      void forwardImagePaste(blob, targetId, options.postMessage, hasActiveSemanticModal);
+      void forwardImagePaste(blob, targetId, options.postMessage, captureIsDenied, options.clipboardImageRequests);
     }
   };
 
@@ -200,11 +243,11 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
     }
     pasteProbeTimer = setTimeout(() => {
       pasteProbeTimer = undefined;
-      if (hasActiveSemanticModal()) {
+      if (captureIsDenied()) {
         return;
       }
-      void probeClipboardForImageBlob(hasActiveSemanticModal).then((blob) => {
-        if (hasActiveSemanticModal() || probeGeneration !== pasteProbeGeneration || imagePasteDeduper.wasHandled()) {
+      void probeClipboardForImageBlob(captureIsDenied).then((blob) => {
+        if (captureIsDenied() || probeGeneration !== pasteProbeGeneration || imagePasteDeduper.wasHandled()) {
           return;
         }
         if (blob) {
@@ -213,8 +256,11 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
           handleImagePasteBlob(file, targetId, !nativeDelivers);
           return;
         }
-        if (nativeDelivers && !hasActiveSemanticModal()) {
-          options.postMessage({ type: "requestClipboardImagePreview", tabId: targetId });
+        if (nativeDelivers && !captureIsDenied()) {
+          options.clipboardImageRequests.postOsClipboardPreview(
+            { type: "requestClipboardImagePreview", tabId: targetId },
+            options.postMessage,
+          );
         }
       });
     }, PASTE_PROBE_DEBOUNCE_MS);
@@ -252,7 +298,10 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       event.preventDefault();
       event.stopPropagation();
       imagePasteDeduper.markHandled();
-      options.postMessage({ type: "pasteOsClipboardImage", tabId: targetId });
+      options.clipboardImageRequests.postOsClipboardPaste(
+        { type: "pasteOsClipboardImage", tabId: targetId },
+        options.postMessage,
+      );
     }
   };
 
@@ -262,6 +311,7 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       documentRoot.addEventListener("keydown", handlePasteShortcutKeydown, true);
       documentRoot.addEventListener("paste", handlePaste, true);
       return () => {
+        disposed = true;
         documentRoot.removeEventListener("keydown", handleRawShortcutKeydown, true);
         documentRoot.removeEventListener("keydown", handlePasteShortcutKeydown, true);
         documentRoot.removeEventListener("paste", handlePaste, true);
@@ -269,6 +319,7 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
           clearTimeout(pasteProbeTimer);
           pasteProbeTimer = undefined;
         }
+        options.clipboardImageRequests.dispose();
       };
     },
     handleRawShortcutKeydown,

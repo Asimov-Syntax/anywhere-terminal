@@ -39,6 +39,7 @@ function createMockHandlers(): MessageHandlers {
     onRestoreFromSnapshot: vi.fn(),
     onRequestScrollbackDump: vi.fn(),
     onFlashPane: vi.fn(),
+    onClipboardImageResult: vi.fn(),
   };
 }
 
@@ -180,6 +181,30 @@ describe("createMessageRouter", () => {
     expect(() => {
       dispatch({ type: "agentActivityStatus", tabId: "t1", agent: null, state: null });
     }).not.toThrow();
+  });
+
+  it("routes only the correlated clipboard-image result protocol", () => {
+    const handlers = createMockHandlers();
+    const dispatch = createMessageRouter(handlers);
+    const result: ExtensionToWebViewMessage = {
+      type: "clipboardImageResult",
+      requestId: "request-1",
+      tabId: "pane-1",
+      operationKind: "os-clipboard-preview",
+      outcome: "miss",
+    };
+
+    dispatch(result);
+    dispatch({ type: "clipboardImagePreview", tabId: "pane-1", mimeType: "image/png", data: "cG5n" });
+    dispatch({ type: "osClipboardPasteMiss", tabId: "pane-1" });
+
+    expect(handlers.onClipboardImageResult).toHaveBeenCalledOnce();
+    expect(handlers.onClipboardImageResult).toHaveBeenCalledWith(result);
+    for (const [name, handler] of Object.entries(handlers)) {
+      if (name !== "onClipboardImageResult") {
+        expect(handler).not.toHaveBeenCalled();
+      }
+    }
   });
 });
 

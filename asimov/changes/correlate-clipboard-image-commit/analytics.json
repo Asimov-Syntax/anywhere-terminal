@@ -28,19 +28,19 @@
         }
       ],
       "firstAt": 1789367947124,
-      "lastAt": 1789382157812,
+      "lastAt": 1789384171469,
       "buckets": [
         {
           "runtime": "claude",
           "phase": "plan",
           "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 61,
-          "inputTokens": 90445,
-          "outputTokens": 42467,
-          "reasoningTokens": 19035,
+          "messages": 16,
+          "inputTokens": 26351,
+          "outputTokens": 18799,
+          "reasoningTokens": 10463,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 9579264,
+          "cacheReadTokens": 2038528,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -59,6 +59,24 @@
           "reasoningTokens": 29281,
           "cacheWriteTokens": 0,
           "cacheReadTokens": 3648512,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "build",
+          "agent": "asm-build-filler",
+          "model": "gpt-5.6-terra",
+          "messages": 53,
+          "inputTokens": 232900,
+          "outputTokens": 39346,
+          "reasoningTokens": 16898,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 3008000,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -88,31 +106,13 @@
           "runtime": "claude",
           "phase": "build",
           "agent": "asm-build-filler",
-          "model": "gpt-5.6-terra",
-          "messages": 53,
-          "inputTokens": 232900,
-          "outputTokens": 39346,
-          "reasoningTokens": 16898,
-          "cacheWriteTokens": 0,
-          "cacheReadTokens": 3008000,
-          "extra": {
-            "cacheWrite5mTokens": 0,
-            "cacheWrite1hTokens": 0,
-            "webSearchRequests": 0,
-            "webFetchRequests": 0
-          }
-        },
-        {
-          "runtime": "claude",
-          "phase": "build",
-          "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 20,
-          "inputTokens": 383627,
-          "outputTokens": 6566,
-          "reasoningTokens": 3602,
+          "messages": 54,
+          "inputTokens": 147021,
+          "outputTokens": 26390,
+          "reasoningTokens": 11336,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 3423744,
+          "cacheReadTokens": 4995584,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,

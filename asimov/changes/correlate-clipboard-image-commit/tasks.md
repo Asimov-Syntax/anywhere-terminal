@@ -24,7 +24,7 @@
 
 ## 3. Commit only live, owned results
 
-- [ ] 3_1 Gate every result at the correlated webview boundary
+- [x] 3_1 Gate every result at the correlated webview boundary — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/ClipboardImageCommit.integration.test.ts src/webview/messaging/MessageRouter.test.ts exit 0
   - **Deps**: 2_1
   - **Refs**: specs/input-handler/spec.md#{correlated-clipboard-image-result, modal-gated-clipboard-image-commit, prepare-only-host-clipboard-handling}; design.md D1, design.md D2, design.md D3, design.md D4, design.md D5; design.md OBL-2, design.md OBL-3, design.md OBL-4
   - **Boundary**: No modal construction, focus-trap behavior, active-pane selection, generic input routing, or OS primitive cancellation.

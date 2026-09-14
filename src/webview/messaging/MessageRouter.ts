@@ -7,7 +7,7 @@
 
 import type {
   AgentActivityStatusMessage,
-  ClipboardImagePreviewMessage,
+  ClipboardImageResultMessage,
   CloseSplitPaneByIdMessage,
   ConfigUpdateMessage,
   CtxClearMessage,
@@ -23,7 +23,6 @@ import type {
   HoverPreviewSettingsMessage,
   InsertPathEffectMessage,
   OpenVaultMessage,
-  OsClipboardPasteMissMessage,
   OutputMessage,
   ReadDirectoryResponseMessage,
   RequestScrollbackDumpMessage,
@@ -145,9 +144,8 @@ export interface MessageHandlers {
   // ── Subagent preview popup (preview-subagent-popup) ──
   // Optional: a webview with no terminal factory mounted safely ignores it.
   onSubagentPreviewResponse?(msg: SubagentPreviewResponseMessage): void;
-  // ── Pasted-image preview + host-read fallback (macOS Ctrl+V / Windows Ctrl+V) ──
-  onClipboardImagePreview?(msg: ClipboardImagePreviewMessage): void;
-  onOsClipboardPasteMiss?(msg: OsClipboardPasteMissMessage): void;
+  // ── Correlated pasted-image preparation results ──
+  onClipboardImageResult(msg: ClipboardImageResultMessage): void;
   // ── Cursor Agent semantic status (integrate-cursor-agent) ──
   // Optional: a webview without a mounted status projection safely ignores it.
   onAgentActivityStatus?(msg: AgentActivityStatusMessage): void;
@@ -324,11 +322,8 @@ export function createMessageRouter(handlers: MessageHandlers): (msg: ExtensionT
       case "subagentPreviewResponse":
         handlers.onSubagentPreviewResponse?.(msg);
         break;
-      case "clipboardImagePreview":
-        handlers.onClipboardImagePreview?.(msg);
-        break;
-      case "osClipboardPasteMiss":
-        handlers.onOsClipboardPasteMiss?.(msg);
+      case "clipboardImageResult":
+        handlers.onClipboardImageResult(msg);
         break;
       case "agentActivityStatus":
         handlers.onAgentActivityStatus?.(msg);
