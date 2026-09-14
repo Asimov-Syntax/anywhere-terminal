@@ -98,7 +98,7 @@
 
 ## 4. Prove shared clipboard association
 
-- [ ] 4_1 Reproduce and close overwrite and stale-target schedules
+- [x] 4_1 Reproduce and close overwrite and stale-target schedules — verified: pnpm exec vitest run src/webview/input/ClipboardImageSerialization.integration.test.ts exit 0
   - **Deps**: 3_3
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-operation-serialization, clipboard-image-commit-association, clipboard-image-atomic-settlement, macos-native-ctrl-v-preview-boundary, clipboard-image-preview-outcome, clipboard-image-settlement-ownership}; design.md D2, design.md D3, design.md D5, design.md D6, design.md D9; design.md OBL-1, design.md OBL-3, design.md OBL-5, design.md OBL-6, design.md OBL-7, design.md OBL-8; correlate-clipboard-image-commit/.reviews/round-1.md F001
   - **Boundary**: No non-image clipboard serialization, cross-window lock, external clipboard detection, strict physical modal veto, capacity change, or unrelated provider behavior.
