@@ -33,10 +33,14 @@
         {
           "phase": "build",
           "from": 1789426063536
+        },
+        {
+          "phase": "plan",
+          "from": 1789426461488
         }
       ],
       "firstAt": 1789385875796,
-      "lastAt": 1789426042421,
+      "lastAt": 1789426750571,
       "buckets": [
         {
           "runtime": "claude",
@@ -61,12 +65,12 @@
           "phase": "plan",
           "agent": "asm-review-frontend",
           "model": "gpt-5.6-terra",
-          "messages": 15,
-          "inputTokens": 117148,
-          "outputTokens": 6999,
-          "reasoningTokens": 4648,
+          "messages": 20,
+          "inputTokens": 168988,
+          "outputTokens": 9446,
+          "reasoningTokens": 6295,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 1034240,
+          "cacheReadTokens": 1185792,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -241,12 +245,12 @@
           "phase": "plan",
           "agent": "asm-review-master",
           "model": "gpt-5.6-sol",
-          "messages": 74,
-          "inputTokens": 774175,
-          "outputTokens": 63078,
-          "reasoningTokens": 38937,
+          "messages": 91,
+          "inputTokens": 936449,
+          "outputTokens": 71908,
+          "reasoningTokens": 44163,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 11355392,
+          "cacheReadTokens": 13671040,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -313,12 +317,12 @@
           "phase": "plan",
           "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 423,
-          "inputTokens": 1649187,
-          "outputTokens": 228180,
-          "reasoningTokens": 119305,
+          "messages": 424,
+          "inputTokens": 1649545,
+          "outputTokens": 228748,
+          "reasoningTokens": 119376,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 90999424,
+          "cacheReadTokens": 91257728,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -331,12 +335,12 @@
           "phase": "build",
           "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 460,
-          "inputTokens": 1142527,
-          "outputTokens": 162742,
-          "reasoningTokens": 57164,
+          "messages": 487,
+          "inputTokens": 1170958,
+          "outputTokens": 167783,
+          "reasoningTokens": 58480,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 93543424,
+          "cacheReadTokens": 100897280,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -355,6 +359,24 @@
           "reasoningTokens": 13923,
           "cacheWriteTokens": 0,
           "cacheReadTokens": 1448320,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-performance",
+          "model": "gpt-5.6-terra",
+          "messages": 8,
+          "inputTokens": 54137,
+          "outputTokens": 2520,
+          "reasoningTokens": 1172,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 255488,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,

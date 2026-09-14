@@ -14,7 +14,7 @@
 
 - [x] All tasks done (`tasks.md`)
 - [x] Verify gate: type check / lint / test observed passing — `check-types` exit 0; `biome check src` exit 0 with 7 pre-existing warnings; `test:unit` 341 files / 8,246 tests passed
-- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [x] Review done — cycle 2 round 4 APPROVE, 0 blockers
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
 
@@ -60,3 +60,4 @@ Review cycle 2 round 3: BLOCK — F001/F002/F003/F005 fixed; F006 and F007 accep
 Round-4 grant: on 2026-09-15 the user selected “Extend, fix & review,” authorizing one global round 4 for F006/F007 under the existing byte contract. F008 and F004 remain audit backlog and no broader pixel/client-work redesign is authorized.
 Round-3 impact manifest: F006 changes both generated clipboard-PNG readers (macOS PNGf preview and Windows OS-image paste) from whole-file `fs.readFile` to `readFileBytesBounded(MAX + 1)`; empty, oversized, abort-after-read and cleanup paths still return no image, and the queue continues awaiting the same Promise. F007 changes captured paste-event and shortcut-probe paths: normalized PNG size is checked before base64/preparation, captured preview cache is written only after bounded preparation posts, native macOS Ctrl+V preview caching remains unchanged, and host preparation rejects overlong raw or trimmed base64 before regex/decode while retaining exact decoded-size validation. Task 8_1 passed 4 files / 66 tests; final gate passed type check, lint with 7 pre-existing warnings, and 341 files / 8,246 tests.
 Witnesses after round-3 remediation: OBL-2 pass — one-byte source with over-cap normalized output is dropped before `arrayBuffer`, preparation, or cache; OBL-4 pass — aborted generated-PNG read stays pending through bounded-reader settlement; OBL-7 pass — overlong encoded payload never reaches `Buffer.from`, while exact decoded overflow still drops. Earlier OBL-1 through OBL-9 witnesses remain covered by the full gate.
+Review cycle 2 round 4: APPROVE — F006/F007 fixed with 4 files / 66 tests rerun and chair over-cap normalization probe passing; no new findings. F004 remains extension-assembly audit backlog and F008 remains webview clipboard-lifecycle audit backlog under their recorded owners/reactivation triggers.
