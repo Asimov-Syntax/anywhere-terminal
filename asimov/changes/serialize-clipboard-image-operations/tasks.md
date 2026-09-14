@@ -109,7 +109,7 @@
 
 ## 5. Reconcile the documented state machine
 
-- [ ] 5_1 Document queue ownership, authority, process join, and residuals
+- [x] 5_1 Document queue ownership, authority, process join, and residuals — verified: manual — Reconciled keyboard-input.md with the three serialized image flows, capacity 16, provisional/grant deferral, authority-bound host settlement, child-close join, macOS native Ctrl+V residual, disposal, failures, and explicit out-of-scope clipboard actors.
   - **Deps**: 4_1
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-operation-serialization, clipboard-image-queue-admission, clipboard-image-provisional-capture, clipboard-image-grant-before-payload, clipboard-image-settlement-ownership, clipboard-image-commit-association, clipboard-image-atomic-settlement, macos-native-ctrl-v-preview-boundary, clipboard-image-preview-outcome, clipboard-image-delivery, clipboard-image-expiry-and-revocation, clipboard-image-result-validation, captured-image-clipboard-write-failure, correlated-clipboard-image-boundary}; design.md D1, design.md D4, design.md D5, design.md D6, design.md D8; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:

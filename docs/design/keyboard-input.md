@@ -12,7 +12,7 @@ Keyboard input reaches the shell through **three** layers, in this order:
 
 Anything none of them claims falls through to xterm → `onData` → `postMessage({type:'input'})` → `pty.write()`.
 
-Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. The shared policy, adapters and correlated result commit live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
+Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. The shared policy, adapters and correlated image-result settlement live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
 
 ### Reference Sources
 - VS Code: `terminalInstance.ts` (custom key handler, bracketed paste)
@@ -31,19 +31,19 @@ Before resolving a terminal target, all three production ingress paths apply one
 3. otherwise an external text-editable owner denies;
 4. all other non-editable surfaces preserve the existing global shortcuts.
 
-The raw shortcut adapter then resolves the active tab's focused pane if it has one, else the tab itself, so a split pane receives the input rather than the root tab. A tab with no resolvable target aborts the handler (`TerminalCaptureOwnership.ts:121-185`).
+The raw shortcut adapter then resolves the active tab's focused pane if it has one, else the tab itself, so a split pane receives the input rather than the root tab. A tab with no resolvable target aborts the handler (`TerminalCaptureOwnership.ts:190-254`).
 
 | Trigger | Modifier guard | Sent | Cite |
 |---|---|---|---|
-| `Enter` | `shiftKey && !meta && !ctrl && !alt` | `\x1b\r` (ESC+CR) — REPLs like Claude Code insert a newline instead of submitting | `TerminalCaptureOwnership.ts:130-135` |
-| `ArrowLeft` (macOS) | `metaKey && !ctrl && !alt && !shift` | `\x01` (Ctrl+A) — readline beginning-of-line | `TerminalCaptureOwnership.ts:137-143` |
-| `ArrowRight` (macOS) | same | `\x05` (Ctrl+E) — readline end-of-line | `TerminalCaptureOwnership.ts:144-150` |
-| `Backspace` (macOS) | same | `\x15` (Ctrl+U) — kill line | `TerminalCaptureOwnership.ts:150-156` |
-| `Backspace` (non-macOS) | `ctrlKey && !meta && !alt && !shift` | `\x15` | `TerminalCaptureOwnership.ts:158-170` |
-| `ArrowLeft` (macOS) | `altKey && !meta && !ctrl && !shift` | `\x1bb` (ESC+b) — backward-word | `TerminalCaptureOwnership.ts:172-178` |
-| `ArrowRight` (macOS) | same | `\x1bf` (ESC+f) — forward-word | `TerminalCaptureOwnership.ts:179-185` |
+| `Enter` | `shiftKey && !meta && !ctrl && !alt` | `\x1b\r` (ESC+CR) — REPLs like Claude Code insert a newline instead of submitting | `TerminalCaptureOwnership.ts:199-204` |
+| `ArrowLeft` (macOS) | `metaKey && !ctrl && !alt && !shift` | `\x01` (Ctrl+A) — readline beginning-of-line | `TerminalCaptureOwnership.ts:206-212` |
+| `ArrowRight` (macOS) | same | `\x05` (Ctrl+E) — readline end-of-line | `TerminalCaptureOwnership.ts:213-218` |
+| `Backspace` (macOS) | same | `\x15` (Ctrl+U) — kill line | `TerminalCaptureOwnership.ts:219-224` |
+| `Backspace` (non-macOS) | `ctrlKey && !meta && !alt && !shift` | `\x15` | `TerminalCaptureOwnership.ts:227-239` |
+| `ArrowLeft` (macOS) | `altKey && !meta && !ctrl && !shift` | `\x1bb` (ESC+b) — backward-word | `TerminalCaptureOwnership.ts:241-247` |
+| `ArrowRight` (macOS) | same | `\x1bf` (ESC+f) — forward-word | `TerminalCaptureOwnership.ts:248-253` |
 
-Every claimed branch calls `preventDefault()` + `stopPropagation()` and returns. Ownership denial occurs before target resolution, and the raw handler also no-ops while `isComposing` (`TerminalCaptureOwnership.ts:121-128`).
+Every claimed branch calls `preventDefault()` + `stopPropagation()` and returns. Ownership denial occurs before target resolution, and the raw handler also no-ops while `isComposing` (`TerminalCaptureOwnership.ts:190-197`).
 
 > These are sent as **raw PTY input** via `postMessage`, not `terminal.paste()` — `paste()` would wrap them in bracketed-paste markers and the shell would print `^U` literally rather than acting on it (`InputHandler.ts:115-118` documents the same reasoning for the xterm-level branch).
 
@@ -150,30 +150,70 @@ On macOS the platform modifier is `metaKey`, so plain **Ctrl+C always** reaches 
 
 ## 6. Paste Handling
 
-Text paste is xterm's job; image paste is ours. The shared capture adapters decide the split (`input/TerminalCaptureOwnership.ts`) after ownership allows the event. Denial occurs before clipboard inspection, timers, target lookup, cache mutation, native-paste cancellation or messages. Allowed deferred image work rechecks active-modal state at timer entry and after webview async returns.
+Text paste remains on xterm's native path. Image handling covers exactly three host-facing flows:
 
-Every host-bound image operation registers `{requestId, tabId, operationKind, expiresAt}` immediately before posting. The coordinator retains no image bytes and accepts a result only when request, terminal, kind and the 15,000 ms deadline match. A matching hit or miss is consumed before the modal recheck, so a modal-denied result remains ineffective if replayed after the modal closes. Malformed, mismatched, expired, duplicate and legacy uncorrelated `clipboardImagePreview` / `osClipboardPasteMiss` messages produce no cache or input effect.
+1. a webview-captured image written to the OS clipboard before a terminal trigger;
+2. a Windows OS-clipboard image read followed by a terminal trigger;
+3. the preview work attached to macOS Ctrl+V, including browser probing and host fallback read.
 
-The extension host now prepares results only: it reads or writes the OS clipboard and selects the CLI/platform trigger, then returns `clipboardImageResult` to the originating webview without writing the PTY. A modal-free correlated result commits synchronously in the webview: captured-image results post their trigger, macOS preview results cache only, and Windows host-paste results cache then post their trigger. Windows cache failure is isolated so it cannot suppress the authorized trigger. The generic `input` post is the linearization point; an OS clipboard primitive already started or generic host delivery may finish after that point.
+The shared capture adapters decide this split only after document-capture ownership allows the event. Modal denial occurs before clipboard inspection, target lookup, cache mutation or host messages, and deferred work rechecks modal ownership before each effect.
+
+### 6.1 Admission and grant
+
+Each webview may retain one provisional, unencoded `File` or browser-probe closure. It posts metadata only: request id, target terminal id and operation kind. One activation-owned `ClipboardImageOperationQueue` serves sidebar, panel and editor webviews in FIFO order. It admits at most **16** live metadata entries; the seventeenth request receives correlated `busy`, is not retained, and performs no probe, normalization or encoding.
+
+Admission mints a fresh host lease id. Only the FIFO head receives `clipboardImageGrant`. Captured-image normalization/base64 encoding and extension-invoked `navigator.clipboard.read()` begin only after that grant. Reusing a webview request id cannot reuse an older lease.
+
+### 6.2 Preparation, result and settlement
+
+The granted webview posts one lease-bearing preparation. The host revalidates the concrete webview, provider view id, terminal session and current PTY incarnation, then starts the clipboard operation with an `AbortSignal`:
+
+- captured image: write that image to the OS clipboard; a failed write returns a miss and retains no trigger;
+- Windows host paste: read the OS image and retain the host-selected trigger with the result;
+- macOS fallback preview: read and return preview bytes, never a trigger.
+
+A lease remains active through correlated result settlement. Image bytes from the host must be valid base64 and decode to at most 20 MiB before local consumption. Malformed, mismatched, expired or replayed results are inert. Valid outcomes map to exactly one disposition:
+
+| Flow | Hit | Miss |
+|---|---|---|
+| Captured image | `commit` | `drop` |
+| Windows OS image | cache if possible, then `commit`; cache failure does not suppress commit | `drop` |
+| macOS preview | cache if possible, then `complete` | `complete` |
+
+Settlement never carries terminal bytes. For `commit`, the queue synchronously revalidates the host-issued terminal authority and writes its retained trigger to that exact PTY before releasing and granting the successor. `complete` and `drop` write nothing. The PTY write is the linearization point; replay cannot write twice.
 
 ```mermaid
 flowchart TD
-    A["Cmd+V / Ctrl+V"] --> B["ownership-gated keydown/paste capture"]
-    B --> C{"clipboard input"}
-    C -->|"text/plain"| D["xterm native paste → onData → input"]
-    C -->|"webview image"| E["cache blob + encode"]
-    C -->|"macOS host preview"| F["debounced OS preview request"]
-    C -->|"Windows empty paste"| G["OS image-paste request"]
-    E --> H["register requestId + post"]
-    F --> H
-    G --> H
-    H --> I["host clipboard preparation only"]
-    I --> J["correlated clipboardImageResult"]
-    J --> K["consume match + deadline"]
-    K --> L{"semantic modal active?"}
-    L -->|yes| M["drop permanently"]
-    L -->|no| N["cache and/or generic input commit"]
+    A["paste event / macOS Ctrl+V preview"] --> B{"document capture owner allows?"}
+    B -->|no| C["leave terminal image flow untouched"]
+    B -->|yes| D["retain one provisional unencoded item"]
+    D --> E["metadata-only admission"]
+    E -->|capacity 16 full| F["busy → clear provisional work"]
+    E -->|accepted| G["fresh host lease; wait FIFO"]
+    G --> H["grant head"]
+    H --> I["probe / normalize / encode"]
+    I --> J["lease-bearing host preparation"]
+    J --> K["correlated leased result"]
+    K --> L["validate identity, base64 and 20 MiB bound"]
+    L --> M{"modal owns input?"}
+    M -->|yes| N["drop"]
+    M -->|no| O["commit / complete / drop"]
+    O --> P["host settles, then grants successor"]
 ```
+
+### 6.3 macOS Ctrl+V boundary
+
+Native macOS Ctrl+V remains immediate: xterm still sends `\x16` to the PTY before the delayed preview work. The queue serializes only the browser probe and host fallback preview. A preview hit or miss settles `complete` and never adds a second terminal trigger. Cmd+V text and all other text paste remain browser/xterm-native.
+
+### 6.4 Expiry, disposal and process join
+
+Admission wait, queued grant wait, granted preparation, host preparation and result settlement each have a 15,000 ms logical deadline. Webview replacement, view/panel disposal and activation disposal cancel the matching origin.
+
+Queued or terminal-inert work can retire immediately. Effectful host work enters revoked preparation, receives abort, and keeps the physical lease until its clipboard child actually exits. Wayland/X11 timeout requests kill the process but the Promise settles only on spawn failure or child `close`; an unkillable child stalls the queue rather than allowing a successor to overlap it.
+
+### 6.5 Explicit residuals
+
+The queue coordinates only the three image flows in one extension host. It does not serialize non-image clipboard paths, another VS Code window, another extension or external applications. Browser paste-event snapshots exist before admission. Immediate macOS Ctrl+V may consume clipboard state while another accepted image operation is in flight. A read-only browser Clipboard API Promise may finish after expiry, but its stale lease cannot create a host payload, cache effect or terminal input. A modal may open after the webview posts a valid settlement. The child CLI provides no acknowledgement that it consumed the clipboard after the host's synchronous PTY write.
 
 Keeping text on xterm's native path matches VS Code's built-in terminal and avoids re-implementing bracketed paste and line-ending normalization.
 
@@ -187,13 +227,13 @@ IMEs (CJK and other complex scripts) compose one character from several keystrok
 
 ### State Tracking
 
-`isComposing` is a single module-level flag in `main.ts:123`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1432-1437`).
+`isComposing` is a single module-level flag in `main.ts:115`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1429-1434`).
 
 Both interception layers consult it:
 
 | Consumer | Cite |
 |---|---|
-| Document capture handler — bails out entirely | `input/TerminalCaptureOwnership.ts:121-128` |
+| Document capture handler — bails out entirely | `input/TerminalCaptureOwnership.ts:190-197` |
 | xterm key handler — via injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:188-196` |
 
 ```mermaid
@@ -306,13 +346,13 @@ Everything not in the tables below passes through. xterm does not consume unreco
 | `Cmd/Ctrl+V` | 2 | return `false`; xterm pastes natively | `InputHandler.ts:97-103` |
 | `Cmd/Ctrl+K` | 2 | `terminal.clear()` + `{type:'clear', tabId}` | `InputHandler.ts:105-108` |
 | `Cmd/Ctrl+A` | 2 | select all | `InputHandler.ts:110-112` |
-| `Shift+Enter` | 1 | `\x1b\r` | `TerminalCaptureOwnership.ts:130-135` |
-| `Cmd+←` (macOS) | 1 | `\x01` | `TerminalCaptureOwnership.ts:137-143` |
-| `Cmd+→` (macOS) | 1 | `\x05` | `TerminalCaptureOwnership.ts:144-150` |
-| `Cmd+Backspace` (macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:150-156` |
-| `Ctrl+Backspace` (non-macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:158-170` |
-| `Option+←` (macOS) | 1 | `\x1bb` | `TerminalCaptureOwnership.ts:172-178` |
-| `Option+→` (macOS) | 1 | `\x1bf` | `TerminalCaptureOwnership.ts:179-185` |
+| `Shift+Enter` | 1 | `\x1b\r` | `TerminalCaptureOwnership.ts:199-204` |
+| `Cmd+←` (macOS) | 1 | `\x01` | `TerminalCaptureOwnership.ts:206-212` |
+| `Cmd+→` (macOS) | 1 | `\x05` | `TerminalCaptureOwnership.ts:213-218` |
+| `Cmd+Backspace` (macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:219-224` |
+| `Ctrl+Backspace` (non-macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:227-239` |
+| `Option+←` (macOS) | 1 | `\x1bb` | `TerminalCaptureOwnership.ts:241-247` |
+| `Option+→` (macOS) | 1 | `\x1bf` | `TerminalCaptureOwnership.ts:248-253` |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 3 | cycle root tabs | `TabBarUtils.ts:500-528` |
 | `Cmd/Ctrl+P`, `Cmd/Ctrl+Shift+P`, `Cmd/Ctrl+B`, `Cmd/Ctrl+,` | — | VS Code handles | — |
 
@@ -354,7 +394,7 @@ There are **no** `anywhereTerminal.macOption*` settings. Both macOS Option-key b
 Pasted text flows through xterm's native paste → `onData` → `postMessage` → `pty.write()`. It is subject to the normal per-session flow control (see `output-buffering.md`); no special handling is needed. Pasted **images** are capped — see `flow-clipboard.md`.
 
 ### 3. Focus is not on the terminal
-Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets to the active pane. An active modal denies globally, and an external text-editable target is left untouched (`input/TerminalCaptureOwnership.ts:24-80,121-185`).
+Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets to the active pane. An active modal denies globally, and an external text-editable target is left untouched (`input/TerminalCaptureOwnership.ts:25-81,190-254`).
 
 ### 4. Split panes and `Cmd+K`
 `createKeyEventHandler` receives `getActiveTabId: () => this.store.activeTabId` (`TerminalFactory.ts:180`) — the **root tab** id, not the active pane id. `terminal.clear()` correctly affects the focused pane's own terminal (the handler is per-instance), but the accompanying `{type:'clear', tabId}` names the root tab, so the host clears the root session's scrollback cache (`TerminalViewProvider.ts:1138-1142`). In a split, this is a mismatch. See §12.
@@ -401,12 +441,16 @@ interface TerminalLike {                            // InputHandler.ts:17
 
 | Location | Role |
 |---|---|
-| `src/webview/input/TerminalCaptureOwnership.ts` | Layer-1 ownership policy, capture adapters and modal-gated clipboard-image result commit |
-| `src/webview/input/ClipboardImageRequestCoordinator.ts` | Bounded request identity, deadline and single-use result correlation |
+| `src/webview/input/TerminalCaptureOwnership.ts` | Layer-1 ownership policy, capture adapters and modal-gated clipboard-image settlement |
+| `src/webview/input/ClipboardImageRequestCoordinator.ts` | Provisional work, admission/grant deadlines, result validation and single settlement |
 | `src/webview/InputHandler.ts` | `createKeyEventHandler()` factory — layer 2 |
 | `src/webview/main.ts` | Composition tracking, coordinator/result wiring, layer-1 installation and layer-3 tab cycling |
-| `src/webview/imagePasteBridge.ts` | Clipboard-image extraction, probing, encoding and correlated captured-image forwarding |
-| `src/providers/clipboardImageSync.ts` | OS clipboard preparation and host-owned CLI/platform trigger selection |
+| `src/webview/imagePasteBridge.ts` | Clipboard-image extraction plus post-grant probing, normalization and encoding |
+| `src/providers/ClipboardImageOperationQueue.ts` | Activation FIFO, capacity/deadlines, retained trigger and atomic settlement |
+| `src/providers/TerminalViewProvider.ts`, `TerminalEditorProvider.ts` | Admission authority, queue preparation and origin lifecycle routing |
+| `src/providers/clipboardImageSync.ts` | Cancellable OS clipboard work, process join and host-owned CLI/platform trigger selection |
+| `src/session/SessionManager.ts` | View/webview/PTY-incarnation terminal authority and synchronous authorized write |
+| `src/extension.ts` | Constructs and disposes the one activation queue shared by every provider route |
 | `src/webview/TabBarUtils.ts:500-528` | `handleTabKeyboardShortcut()` |
 | `src/webview/tabRenameOverlay.ts:94-121` | Rename-overlay key sink — §7b |
 | `src/webview/imagePasteBridge.ts:47` | `isPasteShortcut()` |
