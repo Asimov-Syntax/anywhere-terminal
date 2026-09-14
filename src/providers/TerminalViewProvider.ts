@@ -884,58 +884,119 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
           break;
 
         case "pasteClipboardImage":
-          if (typeof message.tabId === "string" && typeof message.data === "string") {
-            const session = this.sessionManager.getSession(message.tabId);
+          if (
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            typeof message.data === "string" &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0
+          ) {
+            const { requestId, tabId } = message;
+            const originWebview = webviewView.webview;
+            const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
             void handlePasteClipboardImage(
               {
-                tabId: message.tabId,
+                tabId,
                 mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
                 data: message.data,
               },
-              (tabId, data) => this.sessionManager.writeToSession(tabId, data),
               { agentKind, platform: process.platform },
-            );
+            ).then((prepared) => {
+              this.safePostMessage(
+                originWebview,
+                prepared
+                  ? {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "webview-captured",
+                      outcome: "hit",
+                      trigger: prepared.trigger,
+                    }
+                  : {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "webview-captured",
+                      outcome: "miss",
+                    },
+              );
+            });
           }
           break;
 
         case "requestClipboardImagePreview":
-          if (typeof message.tabId === "string") {
+          if (
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0
+          ) {
             // No agent gate: the CLI may be launched by hand (session.shell is the
             // plain shell, not the agent executable), so we can't detect "is an
             // agent" host-side. Preview-only — the CLI already received the image
             // natively (macOS Ctrl+V → \x16).
-            const tabId = message.tabId;
+            const { requestId, tabId } = message;
+            const originWebview = webviewView.webview;
             void readImageFromOsClipboard().then((img) => {
-              this.safePostMessage(webviewView.webview, {
-                type: "clipboardImagePreview",
-                tabId,
-                mimeType: img?.mimeType ?? "image/png",
-                data: img?.data ?? "",
-              });
+              this.safePostMessage(
+                originWebview,
+                img
+                  ? {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-preview",
+                      outcome: "hit",
+                      mimeType: img.mimeType,
+                      data: img.data,
+                    }
+                  : {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-preview",
+                      outcome: "miss",
+                    },
+              );
             });
           }
           break;
 
         case "pasteOsClipboardImage":
-          if (typeof message.tabId === "string") {
-            const tabId = message.tabId;
+          if (
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0
+          ) {
+            const { requestId, tabId } = message;
+            const originWebview = webviewView.webview;
             const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
-            void handlePasteOsClipboardImage(tabId, (tid, data) => this.sessionManager.writeToSession(tid, data), {
-              agentKind,
-              platform: process.platform,
-            }).then((img) => {
-              if (img) {
-                this.safePostMessage(webviewView.webview, {
-                  type: "clipboardImagePreview",
-                  tabId,
-                  mimeType: img.mimeType,
-                  data: img.data,
-                });
-              } else {
-                this.safePostMessage(webviewView.webview, { type: "osClipboardPasteMiss", tabId });
-              }
+            void handlePasteOsClipboardImage(tabId, { agentKind, platform: process.platform }).then((prepared) => {
+              this.safePostMessage(
+                originWebview,
+                prepared
+                  ? {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-paste",
+                      outcome: "hit",
+                      mimeType: prepared.mimeType,
+                      data: prepared.data,
+                      trigger: prepared.trigger,
+                    }
+                  : {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-paste",
+                      outcome: "miss",
+                    },
+              );
             });
           }
           break;

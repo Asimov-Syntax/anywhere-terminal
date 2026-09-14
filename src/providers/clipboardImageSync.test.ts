@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ALT_V_PASTE, BRACKETED_EMPTY_PASTE, CTRL_V_PASTE } from "../shared/imagePasteTrigger";
+import { ALT_V_PASTE, BRACKETED_EMPTY_PASTE, CTRL_V_PASTE, MAX_PASTE_IMAGE_BYTES } from "../shared/imagePasteTrigger";
 import { handlePasteClipboardImage, handlePasteOsClipboardImage, readImageFromOsClipboard } from "./clipboardImageSync";
 
 const mocks = vi.hoisted(() => ({
@@ -67,53 +67,45 @@ describe("handlePasteClipboardImage", () => {
     }
   });
 
-  it("emits the CLI-specific PTY trigger after attempting OS clipboard sync", async () => {
-    const writeToSession = vi.fn();
-
+  it("prepares the CLI-specific PTY trigger after attempting OS clipboard sync", async () => {
     // Codex keys off a fixed Ctrl+V even on macOS.
-    await handlePasteClipboardImage({ tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 }, writeToSession, {
-      agentKind: "codex",
-      platform: "darwin",
-    });
-
-    expect(writeToSession).toHaveBeenCalledWith("session-a", CTRL_V_PASTE);
+    await expect(
+      handlePasteClipboardImage(
+        { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
+        { agentKind: "codex", platform: "darwin" },
+      ),
+    ).resolves.toEqual({ trigger: CTRL_V_PASTE });
   });
 
   it("uses the OS-native trigger for Claude / unknown sessions", async () => {
-    const writeToSession = vi.fn();
-
-    await handlePasteClipboardImage({ tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 }, writeToSession, {
-      agentKind: "claude",
-      platform: "darwin",
-    });
-
-    expect(writeToSession).toHaveBeenCalledWith("session-a", BRACKETED_EMPTY_PASTE);
+    await expect(
+      handlePasteClipboardImage(
+        { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
+        { agentKind: "claude", platform: "darwin" },
+      ),
+    ).resolves.toEqual({ trigger: BRACKETED_EMPTY_PASTE });
   });
 
-  it("sends Alt+V for Claude on Windows (Ctrl+V there is a plain paste)", async () => {
-    const writeToSession = vi.fn();
-
-    await handlePasteClipboardImage({ tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 }, writeToSession, {
-      agentKind: "claude",
-      platform: "win32",
-    });
-
-    expect(writeToSession).toHaveBeenCalledWith("session-a", ALT_V_PASTE);
+  it("prepares Alt+V for Claude on Windows (Ctrl+V there is a plain paste)", async () => {
+    await expect(
+      handlePasteClipboardImage(
+        { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
+        { agentKind: "claude", platform: "win32" },
+      ),
+    ).resolves.toEqual({ trigger: ALT_V_PASTE });
   });
 
-  it("still fires the PTY trigger when the OS clipboard write fails", async () => {
-    // Guards the write-path unhandled-rejection fix: an fs failure must resolve to
-    // "write failed" (trigger still fires — the image may be on the clipboard from
-    // an external copy), not reject out of the void-called handler.
-    const writeToSession = vi.fn();
+  it("prepares a trigger when the OS clipboard write fails", async () => {
+    // An fs failure remains a completed preparation: callers decide whether to
+    // commit its returned trigger after their own ownership revalidation.
     mocks.mkdtemp.mockRejectedValue(new Error("ENOSPC"));
 
-    await handlePasteClipboardImage({ tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 }, writeToSession, {
-      agentKind: "codex",
-      platform: "darwin",
-    });
-
-    expect(writeToSession).toHaveBeenCalledWith("session-a", CTRL_V_PASTE);
+    await expect(
+      handlePasteClipboardImage(
+        { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
+        { agentKind: "codex", platform: "darwin" },
+      ),
+    ).resolves.toEqual({ trigger: CTRL_V_PASTE });
   });
 
   it("uses xclip without waiting for its background clipboard owner on Linux X11", async () => {
@@ -127,43 +119,39 @@ describe("handlePasteClipboardImage", () => {
       kill: vi.fn(),
     });
     mocks.spawn.mockReturnValue(proc);
-    const writeToSession = vi.fn();
 
     const paste = handlePasteClipboardImage(
       { tabId: "session-a", mimeType: "image/png", data: PNG_BASE64 },
-      writeToSession,
       { platform: "linux" },
     );
     await vi.waitFor(() => expect(proc.listenerCount("exit")).toBe(1));
     proc.emit("exit", 0);
-    await paste;
 
+    await expect(paste).resolves.toEqual({ trigger: CTRL_V_PASTE });
     expect(mocks.mkdtemp).not.toHaveBeenCalled();
     expect(mocks.spawn).toHaveBeenCalledWith("xclip", ["-selection", "clipboard", "-t", "image/png", "-i"], {
       stdio: ["pipe", "ignore", "ignore"],
     });
     expect(proc.stdin.end).toHaveBeenCalledWith(Buffer.from(PNG_BASE64, "base64"));
-    expect(writeToSession).toHaveBeenCalledWith("session-a", CTRL_V_PASTE);
   });
 
-  it("ignores invalid base64", async () => {
-    const writeToSession = vi.fn();
-
-    await handlePasteClipboardImage(
-      { tabId: "session-a", mimeType: "image/png", data: "%%%not-base64%%%" },
-      writeToSession,
-      { platform: "win32" },
-    );
-
-    expect(writeToSession).not.toHaveBeenCalled();
+  it("returns no preparation for malformed or empty image data", async () => {
+    await expect(
+      handlePasteClipboardImage(
+        { tabId: "session-a", mimeType: "image/png", data: "%%%not-base64%%%" },
+        { platform: "win32" },
+      ),
+    ).resolves.toBeNull();
+    await expect(handlePasteClipboardImage({ tabId: "", mimeType: "image/png", data: "" })).resolves.toBeNull();
   });
 
-  it("ignores empty fields", async () => {
-    const writeToSession = vi.fn();
+  it("returns no preparation when decoded image bytes exceed the 20 MiB cap", async () => {
+    const oversized = Buffer.alloc(MAX_PASTE_IMAGE_BYTES + 1).toString("base64");
 
-    await handlePasteClipboardImage({ tabId: "", mimeType: "image/png", data: "" }, writeToSession);
-
-    expect(writeToSession).not.toHaveBeenCalled();
+    await expect(
+      handlePasteClipboardImage({ tabId: "session-a", mimeType: "image/png", data: oversized }),
+    ).resolves.toBeNull();
+    expect(mocks.writeFile).not.toHaveBeenCalled();
   });
 });
 
@@ -209,6 +197,17 @@ describe("readImageFromOsClipboard", () => {
     });
 
     expect(await readImageFromOsClipboard()).toBeNull();
+  });
+
+  it("returns null when host-read clipboard bytes exceed the 20 MiB cap", async () => {
+    setPlatform("win32");
+    mocks.execFile.mockImplementation((...args: unknown[]) => {
+      const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
+      cb(null, { stdout: "", stderr: "" });
+    });
+    mocks.readFile.mockResolvedValue(Buffer.alloc(MAX_PASTE_IMAGE_BYTES + 1));
+
+    await expect(readImageFromOsClipboard()).resolves.toBeNull();
   });
 
   it("reads the real file bytes when a copied image FILE is on the clipboard", async () => {
@@ -298,9 +297,8 @@ describe("handlePasteOsClipboardImage", () => {
     setPlatform(origPlatform);
   });
 
-  it("reads from the OS clipboard and emits the PTY trigger without re-writing", async () => {
+  it("returns Windows clipboard bytes and the host-selected trigger without re-writing", async () => {
     setPlatform("win32");
-    const writeToSession = vi.fn();
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
     mocks.execFile.mockImplementation((...args: unknown[]) => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
@@ -308,26 +306,20 @@ describe("handlePasteOsClipboardImage", () => {
     });
     mocks.readFile.mockResolvedValue(png);
 
-    const result = await handlePasteOsClipboardImage("session-a", writeToSession, {
-      agentKind: "claude",
-      platform: "win32",
-    });
-
-    expect(result).toEqual({ mimeType: "image/png", data: png.toString("base64") });
-    expect(writeToSession).toHaveBeenCalledWith("session-a", ALT_V_PASTE);
+    await expect(handlePasteOsClipboardImage("session-a", { agentKind: "claude", platform: "win32" })).resolves.toEqual(
+      { mimeType: "image/png", data: png.toString("base64"), trigger: ALT_V_PASTE },
+    );
     // Read path only: no second PowerShell SetImage (writeImageToOsClipboard).
     expect(mocks.writeFile).not.toHaveBeenCalled();
   });
 
   it("returns null when the OS clipboard holds no image", async () => {
     setPlatform("win32");
-    const writeToSession = vi.fn();
     mocks.execFile.mockImplementation((...args: unknown[]) => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(new Error("no image"), null);
     });
 
-    expect(await handlePasteOsClipboardImage("session-a", writeToSession)).toBeNull();
-    expect(writeToSession).not.toHaveBeenCalled();
+    await expect(handlePasteOsClipboardImage("session-a")).resolves.toBeNull();
   });
 });

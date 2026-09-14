@@ -139,8 +139,8 @@ async function writeWindowsClipboard(tmpPath: string): Promise<boolean> {
 
 /**
  * Write image bytes to the OS clipboard. Returns false when no supported tool
- * is available — callers should still send the PTY paste trigger (the image may
- * already be on the clipboard from an external copy).
+ * is available — callers should still prepare the PTY paste trigger (the image
+ * may already be on the clipboard from an external copy).
  */
 export async function writeImageToOsClipboard(mimeType: string, data: Buffer): Promise<boolean> {
   if (data.length === 0) {
@@ -161,8 +161,8 @@ export async function writeImageToOsClipboard(mimeType: string, data: Buffer): P
     // Private per-write dir (mkdtemp is 0700) instead of a predictable name in the
     // shared tmpdir — closes the symlink-swap race on multi-user /tmp (CWE-377).
     // Inside the try so an fs failure (ENOSPC/EMFILE/EACCES) resolves to false —
-    // the caller still fires the PTY trigger — instead of an unhandled rejection
-    // (the call site is `void handlePasteClipboardImage(...)`, which can't catch).
+    // the caller still receives a prepared trigger — instead of an unhandled
+    // rejection (the call site is `void handlePasteClipboardImage(...)`).
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "awt-clipboard-"));
     const tmpPath = path.join(dir, `image.${fileExtensionForMime(normalizedMime)}`);
     switch (process.platform) {
@@ -342,8 +342,8 @@ export async function readImageFromOsClipboard(): Promise<{ mimeType: string; da
 
 /**
  * Host-read fallback when the webview paste event has no image/* and no text
- * (Windows DIB/CF_BITMAP). Read from the OS clipboard, emit the PTY trigger,
- * and return the bytes so the webview can cache them for hover preview.
+ * (Windows DIB/CF_BITMAP). It reads the already-present OS clipboard image and
+ * prepares the host-selected trigger for the originating webview to commit.
  *
  * Does NOT re-write the image to the OS clipboard — it is already there (we
  * just read it). Re-writing would spawn a second PowerShell on Windows for no
@@ -351,9 +351,8 @@ export async function readImageFromOsClipboard(): Promise<{ mimeType: string; da
  */
 export async function handlePasteOsClipboardImage(
   tabId: string,
-  writeToSession: (tabId: string, data: string) => void,
   context: PasteClipboardImageContext = {},
-): Promise<{ mimeType: string; data: string } | null> {
+): Promise<PreparedOsClipboardImage | null> {
   if (!tabId) {
     return null;
   }
@@ -362,8 +361,7 @@ export async function handlePasteOsClipboardImage(
     return null;
   }
   const platform = context.platform ?? process.platform;
-  writeToSession(tabId, getImagePastePtyTrigger(context.agentKind, platform));
-  return img;
+  return { ...img, trigger: getImagePastePtyTrigger(context.agentKind, platform) };
 }
 
 export interface PasteClipboardImagePayload {
@@ -379,35 +377,46 @@ export interface PasteClipboardImageContext {
   platform?: NodeJS.Platform;
 }
 
+/** A successful webview-captured image preparation. */
+export interface PreparedClipboardImage {
+  trigger: string;
+}
+
+/** A successful Windows OS-clipboard image preparation. */
+export interface PreparedOsClipboardImage {
+  mimeType: string;
+  data: string;
+  trigger: string;
+}
+
 /**
- * Mirror a webview-captured image to the OS clipboard, then emit the PTY paste
- * trigger so the running CLI reads it via arboard/xclip/wl-paste. The trigger is
- * resolved from the CLI + host platform (Codex/OpenCode need Ctrl+V even on
- * macOS; Claude uses its OS-native signal) — never from the webview.
+ * Mirror a webview-captured image to the OS clipboard and prepare the PTY paste
+ * trigger for the originating webview to commit. The trigger is resolved from
+ * the CLI + host platform (Codex/OpenCode need Ctrl+V even on macOS; Claude uses
+ * its OS-native signal) — never from the webview.
  */
 export async function handlePasteClipboardImage(
   payload: PasteClipboardImagePayload,
-  writeToSession: (tabId: string, data: string) => void,
   context: PasteClipboardImageContext = {},
-): Promise<void> {
+): Promise<PreparedClipboardImage | null> {
   const { tabId, data } = payload;
   if (!tabId || !data) {
-    return;
+    return null;
   }
 
   const trimmed = data.trim();
   if (!trimmed || !/^[A-Za-z0-9+/]*={0,2}$/.test(trimmed)) {
-    return;
+    return null;
   }
 
   const buffer = Buffer.from(trimmed, "base64");
   if (buffer.length === 0 || buffer.length > MAX_PASTE_IMAGE_BYTES) {
-    return;
+    return null;
   }
 
   const mimeType = payload.mimeType?.trim() || "image/png";
   await writeImageToOsClipboard(mimeType, buffer);
 
   const platform = context.platform ?? process.platform;
-  writeToSession(tabId, getImagePastePtyTrigger(context.agentKind, platform));
+  return { trigger: getImagePastePtyTrigger(context.agentKind, platform) };
 }

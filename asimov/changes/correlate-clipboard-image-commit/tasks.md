@@ -13,7 +13,7 @@
 
 ## 2. Make host work preparation-only
 
-- [ ] 2_1 Return correlated preparation results from both providers
+- [x] 2_1 Return correlated preparation results from both providers — verified: pnpm exec vitest run src/providers/clipboardImageSync.test.ts src/providers/TerminalViewProvider.test.ts src/providers/TerminalEditorProvider.test.ts exit 0
   - **Deps**: 1_1
   - **Refs**: specs/input-handler/spec.md#{correlated-clipboard-image-result, prepare-only-host-clipboard-handling}; design.md D1, design.md D3, design.md D4, design.md D5; design.md OBL-1, design.md OBL-4
   - **Boundary**: No webview modal policy, preview-cache mutation, generic input routing, or trigger mapping change.

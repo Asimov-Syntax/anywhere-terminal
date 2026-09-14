@@ -635,54 +635,115 @@ export class TerminalEditorProvider {
           break;
 
         case "pasteClipboardImage":
-          if (typeof message.tabId === "string" && typeof message.data === "string") {
-            const session = this.sessionManager.getSession(message.tabId);
+          if (
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            typeof message.data === "string" &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0
+          ) {
+            const { requestId, tabId } = message;
+            const originWebview = this._panel.webview;
+            const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
             void handlePasteClipboardImage(
               {
-                tabId: message.tabId,
+                tabId,
                 mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
                 data: message.data,
               },
-              (tabId, data) => this.sessionManager.writeToSession(tabId, data),
               { agentKind, platform: process.platform },
-            );
+            ).then((prepared) => {
+              postOnce(
+                originWebview,
+                prepared
+                  ? {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "webview-captured",
+                      outcome: "hit",
+                      trigger: prepared.trigger,
+                    }
+                  : {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "webview-captured",
+                      outcome: "miss",
+                    },
+              );
+            });
           }
           break;
 
         case "requestClipboardImagePreview":
-          if (typeof message.tabId === "string") {
-            const tabId = message.tabId;
+          if (
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0
+          ) {
+            const { requestId, tabId } = message;
+            const originWebview = this._panel.webview;
             void readImageFromOsClipboard().then((img) => {
-              this.safePostMessage({
-                type: "clipboardImagePreview",
-                tabId,
-                mimeType: img?.mimeType ?? "image/png",
-                data: img?.data ?? "",
-              });
+              postOnce(
+                originWebview,
+                img
+                  ? {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-preview",
+                      outcome: "hit",
+                      mimeType: img.mimeType,
+                      data: img.data,
+                    }
+                  : {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-preview",
+                      outcome: "miss",
+                    },
+              );
             });
           }
           break;
 
         case "pasteOsClipboardImage":
-          if (typeof message.tabId === "string") {
-            const tabId = message.tabId;
+          if (
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0
+          ) {
+            const { requestId, tabId } = message;
+            const originWebview = this._panel.webview;
             const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
-            void handlePasteOsClipboardImage(tabId, (tid, data) => this.sessionManager.writeToSession(tid, data), {
-              agentKind,
-              platform: process.platform,
-            }).then((img) => {
-              if (img) {
-                this.safePostMessage({
-                  type: "clipboardImagePreview",
-                  tabId,
-                  mimeType: img.mimeType,
-                  data: img.data,
-                });
-              } else {
-                this.safePostMessage({ type: "osClipboardPasteMiss", tabId });
-              }
+            void handlePasteOsClipboardImage(tabId, { agentKind, platform: process.platform }).then((prepared) => {
+              postOnce(
+                originWebview,
+                prepared
+                  ? {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-paste",
+                      outcome: "hit",
+                      mimeType: prepared.mimeType,
+                      data: prepared.data,
+                      trigger: prepared.trigger,
+                    }
+                  : {
+                      type: "clipboardImageResult",
+                      requestId,
+                      tabId,
+                      operationKind: "os-clipboard-paste",
+                      outcome: "miss",
+                    },
+              );
             });
           }
           break;

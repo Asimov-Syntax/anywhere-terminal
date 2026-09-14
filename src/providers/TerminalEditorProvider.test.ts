@@ -17,6 +17,14 @@ vi.mock("./openFileLink", () => ({
   openFileLink: vi.fn(async () => {}),
 }));
 
+const clipboardImageSyncMocks = vi.hoisted(() => ({
+  handlePasteClipboardImage: vi.fn(),
+  handlePasteOsClipboardImage: vi.fn(),
+  readImageFromOsClipboard: vi.fn(),
+}));
+
+vi.mock("./clipboardImageSync", () => clipboardImageSyncMocks);
+
 import { SessionManager } from "../session/SessionManager";
 import { mockExtensionContext } from "../test/providerTestUtils";
 import { FileTreeHost } from "./fileTreeHost";
@@ -30,6 +38,9 @@ beforeEach(() => {
   __setAppRoot("/mock/vscode/app");
   __setWorkspaceFolders([{ uri: { fsPath: "/mock/workspace" } }]);
   vi.clearAllMocks();
+  clipboardImageSyncMocks.handlePasteClipboardImage.mockResolvedValue(null);
+  clipboardImageSyncMocks.handlePasteOsClipboardImage.mockResolvedValue(null);
+  clipboardImageSyncMocks.readImageFromOsClipboard.mockResolvedValue(null);
   mockPtySessions.length = 0;
 });
 
@@ -257,6 +268,115 @@ describe("TerminalEditorProvider.createPanel", () => {
     expect(spy).toHaveBeenCalledTimes(4);
     expect(spy.mock.calls.map(([msg]) => (msg as { type: string }).type)).toEqual(messages.map((msg) => msg.type));
 
+    sm.dispose();
+  });
+});
+
+describe("TerminalEditorProvider: correlated clipboard-image preparation", () => {
+  it("returns a captured-image hit without writing the session after async preparation", async () => {
+    const ctx = createMockContext();
+    const sm = new SessionManager();
+    const writeToSession = vi.spyOn(sm, "writeToSession");
+    const vscode = await import("vscode");
+    const createSpy = vi.spyOn(vscode.window, "createWebviewPanel");
+    TerminalEditorProvider.createPanel(ctx, sm);
+    const panel = createSpy.mock.results[0].value;
+    const postMessageSpy = vi.spyOn(panel.webview, "postMessage");
+    let resolvePreparation!: (value: { trigger: string } | null) => void;
+    clipboardImageSyncMocks.handlePasteClipboardImage.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePreparation = resolve;
+      }),
+    );
+
+    for (const handler of panel.__messageHandlers) {
+      handler({
+        type: "pasteClipboardImage",
+        requestId: "captured-request",
+        tabId: "session-a",
+        mimeType: "image/png",
+        data: "cG5n",
+      });
+    }
+    expect(writeToSession).not.toHaveBeenCalled();
+
+    resolvePreparation({ trigger: "" });
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith({
+        type: "clipboardImageResult",
+        requestId: "captured-request",
+        tabId: "session-a",
+        operationKind: "webview-captured",
+        outcome: "hit",
+        trigger: "",
+      }),
+    );
+    expect(writeToSession).not.toHaveBeenCalled();
+    sm.dispose();
+  });
+
+  it("returns exact correlated preview hits and Windows-paste misses", async () => {
+    const ctx = createMockContext();
+    const sm = new SessionManager();
+    const vscode = await import("vscode");
+    const createSpy = vi.spyOn(vscode.window, "createWebviewPanel");
+    TerminalEditorProvider.createPanel(ctx, sm);
+    const panel = createSpy.mock.results[0].value;
+    const postMessageSpy = vi.spyOn(panel.webview, "postMessage");
+    clipboardImageSyncMocks.readImageFromOsClipboard.mockResolvedValue({ mimeType: "image/png", data: "cG5n" });
+
+    for (const handler of panel.__messageHandlers) {
+      handler({ type: "requestClipboardImagePreview", requestId: "preview-request", tabId: "session-a" });
+    }
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith({
+        type: "clipboardImageResult",
+        requestId: "preview-request",
+        tabId: "session-a",
+        operationKind: "os-clipboard-preview",
+        outcome: "hit",
+        mimeType: "image/png",
+        data: "cG5n",
+      }),
+    );
+
+    for (const handler of panel.__messageHandlers) {
+      handler({ type: "pasteOsClipboardImage", requestId: "windows-request", tabId: "session-a" });
+    }
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith({
+        type: "clipboardImageResult",
+        requestId: "windows-request",
+        tabId: "session-a",
+        operationKind: "os-clipboard-paste",
+        outcome: "miss",
+      }),
+    );
+    sm.dispose();
+  });
+
+  it("requires non-empty request and terminal ids for every clipboard-image request kind", async () => {
+    const ctx = createMockContext();
+    const sm = new SessionManager();
+    const vscode = await import("vscode");
+    const createSpy = vi.spyOn(vscode.window, "createWebviewPanel");
+    TerminalEditorProvider.createPanel(ctx, sm);
+    const panel = createSpy.mock.results[0].value;
+    const postMessageSpy = vi.spyOn(panel.webview, "postMessage");
+
+    for (const handler of panel.__messageHandlers) {
+      handler({ type: "pasteClipboardImage", requestId: "", tabId: "session-a", data: "cG5n" });
+      handler({ type: "requestClipboardImagePreview", requestId: "", tabId: "session-a" });
+      handler({ type: "pasteOsClipboardImage", requestId: "", tabId: "session-a" });
+      handler({ type: "pasteClipboardImage", requestId: "captured", tabId: "", data: "cG5n" });
+      handler({ type: "requestClipboardImagePreview", requestId: "preview", tabId: "" });
+      handler({ type: "pasteOsClipboardImage", requestId: "paste", tabId: "" });
+    }
+
+    expect(clipboardImageSyncMocks.handlePasteClipboardImage).not.toHaveBeenCalled();
+    expect(clipboardImageSyncMocks.readImageFromOsClipboard).not.toHaveBeenCalled();
+    expect(clipboardImageSyncMocks.handlePasteOsClipboardImage).not.toHaveBeenCalled();
+    expect(postMessageSpy).not.toHaveBeenCalled();
     sm.dispose();
   });
 });
