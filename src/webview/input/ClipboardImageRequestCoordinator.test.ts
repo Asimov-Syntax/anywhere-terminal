@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ClipboardImageResultMessage } from "../../types/messages";
 import {
   CLIPBOARD_IMAGE_REQUEST_TTL_MS,
   ClipboardImageRequestCoordinator,
@@ -20,19 +19,12 @@ class Scheduler implements ClipboardImageRequestScheduler {
   }
 }
 
-function pending(coordinator: ClipboardImageRequestCoordinator): Map<string, unknown> {
-  return (coordinator as unknown as { pending: Map<string, unknown> }).pending;
-}
-
-function capturedResult(requestId = "request-1", tabId = "tab-1"): ClipboardImageResultMessage {
-  return {
-    type: "clipboardImageResult",
-    requestId,
-    tabId,
-    operationKind: "webview-captured",
-    outcome: "hit",
-    trigger: "\x16",
-  };
+function pending(coordinator: ClipboardImageRequestCoordinator): Map<string, { state: string; hostLeaseId?: string }> {
+  return (
+    coordinator as unknown as {
+      pending: Map<string, { state: string; hostLeaseId?: string }>;
+    }
+  ).pending;
 }
 
 function setup(ids = ["request-1"]) {
@@ -46,153 +38,197 @@ function setup(ids = ["request-1"]) {
   return { coordinator, scheduler, setNow: (value: number) => (now = value) };
 }
 
+function acceptAndGrant(
+  coordinator: ClipboardImageRequestCoordinator,
+  requestId: string,
+  tabId: string,
+  operationKind: "webview-captured" | "os-clipboard-preview" | "os-clipboard-paste",
+  hostLeaseId = `lease-${requestId}`,
+): void {
+  coordinator.handleAdmissionResult({
+    type: "clipboardImageAdmissionResult",
+    status: "accepted",
+    requestId,
+    hostLeaseId,
+    tabId,
+    operationKind,
+  });
+  coordinator.handleGrant({
+    type: "clipboardImageGrant",
+    requestId,
+    hostLeaseId,
+    tabId,
+    operationKind,
+  });
+}
+
 describe("ClipboardImageRequestCoordinator", () => {
-  it("registers immediately before posting each correlated operation", () => {
-    const { coordinator } = setup(["captured", "preview", "paste"]);
-    const capturedPost = vi.fn((message) => expect(pending(coordinator).has(message.requestId)).toBe(true));
-    const previewPost = vi.fn((message) => expect(pending(coordinator).has(message.requestId)).toBe(true));
-    const pastePost = vi.fn((message) => expect(pending(coordinator).has(message.requestId)).toBe(true));
+  it("posts metadata-only admission and defers work until the matching grant", async () => {
+    const { coordinator } = setup(["captured"]);
+    const postMessage = vi.fn();
+    const onGrant = vi.fn((grant) => {
+      expect(grant.postPreparation({ type: "pasteClipboardImage", mimeType: "image/png", data: "bytes" })).toBe(true);
+    });
 
-    expect(
-      coordinator.postCapturedImage(
-        { type: "pasteClipboardImage", tabId: "tab-1", mimeType: "image/png", data: "bytes" },
-        capturedPost,
-      ),
-    ).toBe("captured");
-    expect(
-      coordinator.postOsClipboardPreview({ type: "requestClipboardImagePreview", tabId: "tab-2" }, previewPost),
-    ).toBe("preview");
-    expect(coordinator.postOsClipboardPaste({ type: "pasteOsClipboardImage", tabId: "tab-3" }, pastePost)).toBe(
-      "paste",
-    );
+    expect(coordinator.request("webview-captured", "tab-1", postMessage, onGrant)).toBe("captured");
+    expect(postMessage).toHaveBeenCalledWith({
+      type: "clipboardImageAdmission",
+      requestId: "captured",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+    expect(postMessage.mock.calls.flat()).not.toContainEqual(expect.objectContaining({ data: "bytes" }));
+    expect(onGrant).not.toHaveBeenCalled();
 
-    expect(capturedPost).toHaveBeenCalledWith(expect.objectContaining({ requestId: "captured" }));
-    expect(previewPost).toHaveBeenCalledWith(expect.objectContaining({ requestId: "preview" }));
-    expect(pastePost).toHaveBeenCalledWith(expect.objectContaining({ requestId: "paste" }));
+    acceptAndGrant(coordinator, "captured", "tab-1", "webview-captured", "host-lease");
+    await Promise.resolve();
+
+    expect(onGrant).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenLastCalledWith({
+      type: "pasteClipboardImage",
+      requestId: "captured",
+      hostLeaseId: "host-lease",
+      tabId: "tab-1",
+      mimeType: "image/png",
+      data: "bytes",
+    });
+    expect(pending(coordinator).get("captured")?.state).toBe("preparing");
   });
 
-  it("rejects an empty or duplicate live id without replacing the original entry", () => {
-    const empty = setup([""]);
-    const emptyPost = vi.fn();
-    expect(
-      empty.coordinator.postOsClipboardPreview({ type: "requestClipboardImagePreview", tabId: "tab-1" }, emptyPost),
-    ).toBeNull();
-    expect(emptyPost).not.toHaveBeenCalled();
+  it("permits only one provisional unencoded item per webview", () => {
+    const { coordinator } = setup(["one", "two", "three"]);
+    const postMessage = vi.fn();
 
-    const { coordinator } = setup(["duplicate", "duplicate"]);
-    const firstPost = vi.fn();
-    const secondPost = vi.fn();
+    expect(coordinator.request("webview-captured", "tab-1", postMessage, vi.fn())).toBe("one");
+    expect(coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn())).toBeNull();
 
-    coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "tab-1", mimeType: "image/png", data: "original-bytes" },
-      firstPost,
-    );
-    expect(
-      coordinator.postOsClipboardPreview({ type: "requestClipboardImagePreview", tabId: "tab-2" }, secondPost),
-    ).toBeNull();
-
-    expect(firstPost).toHaveBeenCalledTimes(1);
-    expect(secondPost).not.toHaveBeenCalled();
-    expect(coordinator.consume(capturedResult("duplicate"))).not.toBeNull();
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "one",
+      hostLeaseId: "lease-one",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+    expect(coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn())).toBe("two");
+    expect([...pending(coordinator).values()].map((entry) => entry.state)).toEqual(["admitted", "provisional"]);
   });
 
-  it("leaves pending requests live after malformed, request, terminal, or kind mismatches", () => {
-    const { coordinator } = setup();
-    coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "tab-1", mimeType: "image/png", data: "bytes" },
-      vi.fn(),
-    );
+  it("clears busy admission and ignores mismatched admission or grant identities", () => {
+    const { coordinator } = setup(["request", "next"]);
+    const postMessage = vi.fn();
+    const onGrant = vi.fn();
+    coordinator.request("os-clipboard-paste", "tab-1", postMessage, onGrant);
 
-    expect(
-      coordinator.consume({ type: "clipboardImagePreview", tabId: "tab-1", mimeType: "image/png", data: "bytes" }),
-    ).toBeNull();
-    expect(coordinator.consume({ ...capturedResult(), requestId: "" })).toBeNull();
-    expect(coordinator.consume({ ...capturedResult(), trigger: "" })).toBeNull();
-    expect(coordinator.consume({ ...capturedResult(), trigger: 1 })).toBeNull();
-    expect(coordinator.consume(capturedResult("other-request"))).toBeNull();
-    expect(coordinator.consume(capturedResult("request-1", "other-tab"))).toBeNull();
-    expect(
-      coordinator.consume({
-        type: "clipboardImageResult",
-        requestId: "request-1",
-        tabId: "tab-1",
-        operationKind: "os-clipboard-preview",
-        outcome: "miss",
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "request",
+      hostLeaseId: "wrong",
+      tabId: "other-tab",
+      operationKind: "os-clipboard-paste",
+    });
+    coordinator.handleGrant({
+      type: "clipboardImageGrant",
+      requestId: "request",
+      hostLeaseId: "wrong",
+      tabId: "tab-1",
+      operationKind: "os-clipboard-paste",
+    });
+    expect(onGrant).not.toHaveBeenCalled();
+    expect(pending(coordinator).get("request")?.state).toBe("provisional");
+
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "busy",
+      requestId: "request",
+      tabId: "tab-1",
+      operationKind: "os-clipboard-paste",
+    });
+    expect(pending(coordinator)).toHaveLength(0);
+    expect(coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn())).toBe("next");
+  });
+
+  it("turns pre-admission abandonment into a correlated drop after acceptance", () => {
+    const { coordinator } = setup(["request"]);
+    const postMessage = vi.fn();
+    const onGrant = vi.fn();
+    coordinator.request("webview-captured", "tab-1", postMessage, onGrant);
+
+    expect(coordinator.abandon("request")).toBe(true);
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "request",
+      hostLeaseId: "lease-request",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+
+    expect(postMessage).toHaveBeenLastCalledWith({
+      type: "clipboardImageSettlement",
+      requestId: "request",
+      hostLeaseId: "lease-request",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+      disposition: "drop",
+    });
+    expect(onGrant).not.toHaveBeenCalled();
+    expect(pending(coordinator)).toHaveLength(0);
+  });
+
+  it("settles browser-only preview completion without posting a host preparation", async () => {
+    const { coordinator } = setup(["preview"]);
+    const postMessage = vi.fn();
+    coordinator.request("os-clipboard-preview", "tab-1", postMessage, (grant) => {
+      grant.settle("complete");
+    });
+
+    acceptAndGrant(coordinator, "preview", "tab-1", "os-clipboard-preview");
+    await Promise.resolve();
+
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "clipboardImageSettlement",
+        requestId: "preview",
+        disposition: "complete",
       }),
-    ).toBeNull();
-    expect(coordinator.consume(capturedResult())).toEqual(capturedResult());
+    );
+    expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "requestClipboardImagePreview" }));
+    expect(pending(coordinator)).toHaveLength(0);
   });
 
-  it("accepts a result at 14,999ms and refuses it at the exact 15,000ms boundary even if cleanup is delayed", () => {
+  it("enforces the exact admission-response deadline and clears every entry on disposal", () => {
     const first = setup(["first"]);
-    first.coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "tab-1", mimeType: "image/png", data: "bytes" },
-      vi.fn(),
-    );
-    first.setNow(CLIPBOARD_IMAGE_REQUEST_TTL_MS - 1);
-    expect(first.coordinator.consume(capturedResult("first"))).not.toBeNull();
+    const postFirst = vi.fn();
+    first.coordinator.request("webview-captured", "tab-1", postFirst, vi.fn());
+    first.setNow(CLIPBOARD_IMAGE_REQUEST_TTL_MS);
+    first.coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "first",
+      hostLeaseId: "lease-first",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+    expect(pending(first.coordinator)).toHaveLength(0);
 
     const second = setup(["second"]);
-    second.coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "tab-1", mimeType: "image/png", data: "bytes" },
-      vi.fn(),
-    );
-    second.setNow(CLIPBOARD_IMAGE_REQUEST_TTL_MS);
-    expect(second.coordinator.consume(capturedResult("second"))).toBeNull();
-    expect(pending(second.coordinator)).toHaveLength(0);
-  });
-
-  it("consumes matching hit and miss results before any caller effect and makes replay inert", () => {
-    const { coordinator, scheduler } = setup(["preview", "paste"]);
-    coordinator.postOsClipboardPreview({ type: "requestClipboardImagePreview", tabId: "tab-1" }, vi.fn());
-    const previewMiss: ClipboardImageResultMessage = {
-      type: "clipboardImageResult",
-      requestId: "preview",
-      tabId: "tab-1",
-      operationKind: "os-clipboard-preview",
-      outcome: "miss",
-    };
-    expect(coordinator.consume(previewMiss)).toEqual(previewMiss);
-    expect(scheduler.timers[0].cleared).toBe(true);
-    expect(coordinator.consume(previewMiss)).toBeNull();
-
-    coordinator.postOsClipboardPaste({ type: "pasteOsClipboardImage", tabId: "tab-2" }, vi.fn());
-    const pasteHit: ClipboardImageResultMessage = {
-      type: "clipboardImageResult",
-      requestId: "paste",
+    const postSecond = vi.fn();
+    second.coordinator.request("os-clipboard-preview", "tab-2", postSecond, vi.fn());
+    second.coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "second",
+      hostLeaseId: "lease-second",
       tabId: "tab-2",
-      operationKind: "os-clipboard-paste",
-      outcome: "hit",
-      mimeType: "image/png",
-      data: "image-bytes",
-      trigger: "\x16",
-    };
-    expect(coordinator.consume(pasteHit)).toEqual(pasteHit);
-    expect(scheduler.timers[1].cleared).toBe(true);
-    expect(coordinator.consume(pasteHit)).toBeNull();
-  });
-
-  it("retains only bounded metadata and clears every timer and entry on disposal", () => {
-    const { coordinator, scheduler } = setup(["one", "two"]);
-    coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "tab-1", mimeType: "image/png", data: "secret-image-bytes" },
-      vi.fn(),
+      operationKind: "os-clipboard-preview",
+    });
+    second.coordinator.dispose();
+    expect(postSecond).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
     );
-    coordinator.postOsClipboardPaste({ type: "pasteOsClipboardImage", tabId: "tab-2" }, vi.fn());
-
-    expect([...pending(coordinator).values()]).toEqual([
-      expect.objectContaining({
-        requestId: "one",
-        terminalId: "tab-1",
-        operationKind: "webview-captured",
-        expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
-      }),
-      expect.objectContaining({ requestId: "two", terminalId: "tab-2", operationKind: "os-clipboard-paste" }),
-    ]);
-    expect(JSON.stringify([...pending(coordinator).values()])).not.toContain("secret-image-bytes");
-
-    coordinator.dispose();
-    expect(pending(coordinator)).toHaveLength(0);
-    expect(scheduler.timers.every((timer) => timer.cleared)).toBe(true);
+    expect(pending(second.coordinator)).toHaveLength(0);
+    expect(second.scheduler.timers.every((timer) => timer.cleared)).toBe(true);
   });
 });

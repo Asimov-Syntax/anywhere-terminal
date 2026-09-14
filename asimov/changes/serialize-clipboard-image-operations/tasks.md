@@ -69,14 +69,14 @@
 
 ## 3. Defer payload and settle from the webview
 
-- [ ] 3_1 Admit before browser probe and captured payload
+- [x] 3_1 Admit before browser probe and captured payload — verified: pnpm exec vitest run src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/TerminalCaptureOwnership.test.ts src/webview/imagePasteBridge.test.ts && pnpm exec vitest run src/webview/messaging/MessageRouter.test.ts exit 0
   - **Deps**: 2_3
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-queue-admission, clipboard-image-provisional-capture, clipboard-image-grant-before-payload, macos-native-ctrl-v-preview-boundary, clipboard-image-preview-outcome}; design.md D4, design.md D6; design.md OBL-2, design.md OBL-6
   - **Boundary**: No host queue implementation, result payload validation, generic text paste behavior, non-image clipboard routing, preview-cache capacity, or image-size increase.
   - **Acceptance**:
     - Outcome: Browser image probing and captured encoding begin only after active grant.
     - Verify: command pnpm exec vitest run src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/TerminalCaptureOwnership.test.ts src/webview/imagePasteBridge.test.ts
-  - **Plan**: `src/webview/input/ClipboardImageRequestCoordinator.ts`, `src/webview/input/ClipboardImageRequestCoordinator.test.ts`, `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts`, `src/webview/imagePasteBridge.ts`, `src/webview/imagePasteBridge.test.ts`, `src/webview/main.ts` add provisional, admitted, granted, preparing, and result states; permit one provisional unencoded item per webview; invoke `navigator.clipboard.read()`, normalization, and encoding only after grant; preserve immediate native macOS Ctrl+V; settle its queued preview hit or miss without a second trigger; and drop on text supersession or probe permission failure.
+  - **Plan**: `src/webview/input/ClipboardImageRequestCoordinator.ts`, `src/webview/input/ClipboardImageRequestCoordinator.test.ts`, `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts`, `src/webview/imagePasteBridge.ts`, `src/webview/imagePasteBridge.test.ts`, `src/webview/messaging/MessageRouter.ts`, `src/webview/messaging/MessageRouter.test.ts`, `src/webview/main.ts` add provisional, admitted, granted, preparing, and result states; route admission and grant replies into that owner; permit one provisional unencoded item per webview; invoke `navigator.clipboard.read()`, normalization, and encoding only after grant; preserve immediate native macOS Ctrl+V; settle its queued preview hit or miss without a second trigger; and drop on text supersession or probe permission failure.
 
 - [ ] 3_2 Validate results and abandonment before consumption
   - **Deps**: 3_1

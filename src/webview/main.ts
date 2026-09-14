@@ -700,7 +700,6 @@ const handleScrollbackDump = createScrollbackDumpHandler({
 const handleClipboardImageResult = createClipboardImageResultHandler({
   clipboardImageRequests,
   getPastedImageStore: (tabId) => factory.getPastedImageStore(tabId),
-  postMessage: (msg) => vscode.postMessage(msg),
 });
 
 // ─── Message Router ─────────────────────────────────────────────────
@@ -1006,6 +1005,12 @@ const routeMessage = createMessageRouter({
     // Fill the (factory-owned) subagent popup. An `entryId` marks a nested
     // drill-down reply (routed to that block); else top-level, matched by requestId.
     factory.fillSubagentPreview(msg.requestId, msg.detail, msg.error, msg.entryId);
+  },
+  onClipboardImageAdmissionResult(msg) {
+    clipboardImageRequests.handleAdmissionResult(msg);
+  },
+  onClipboardImageGrant(msg) {
+    clipboardImageRequests.handleGrant(msg);
   },
   onClipboardImageResult: handleClipboardImageResult,
   onWorktreeTreeResponse(msg) {

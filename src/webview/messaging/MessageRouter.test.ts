@@ -39,6 +39,8 @@ function createMockHandlers(): MessageHandlers {
     onRestoreFromSnapshot: vi.fn(),
     onRequestScrollbackDump: vi.fn(),
     onFlashPane: vi.fn(),
+    onClipboardImageAdmissionResult: vi.fn(),
+    onClipboardImageGrant: vi.fn(),
     onClipboardImageResult: vi.fn(),
   };
 }
@@ -183,25 +185,48 @@ describe("createMessageRouter", () => {
     }).not.toThrow();
   });
 
-  it("routes only the correlated clipboard-image result protocol", () => {
+  it("routes the serialized clipboard-image admission, grant, and result protocol", () => {
     const handlers = createMockHandlers();
     const dispatch = createMessageRouter(handlers);
+    const admission: ExtensionToWebViewMessage = {
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "request-1",
+      hostLeaseId: "lease-1",
+      tabId: "pane-1",
+      operationKind: "os-clipboard-preview",
+    };
+    const grant: ExtensionToWebViewMessage = {
+      type: "clipboardImageGrant",
+      requestId: "request-1",
+      hostLeaseId: "lease-1",
+      tabId: "pane-1",
+      operationKind: "os-clipboard-preview",
+    };
     const result: ExtensionToWebViewMessage = {
       type: "clipboardImageResult",
       requestId: "request-1",
+      hostLeaseId: "lease-1",
       tabId: "pane-1",
       operationKind: "os-clipboard-preview",
       outcome: "miss",
-    };
+    } as ExtensionToWebViewMessage;
 
+    dispatch(admission);
+    dispatch(grant);
     dispatch(result);
     dispatch({ type: "clipboardImagePreview", tabId: "pane-1", mimeType: "image/png", data: "cG5n" });
     dispatch({ type: "osClipboardPasteMiss", tabId: "pane-1" });
 
-    expect(handlers.onClipboardImageResult).toHaveBeenCalledOnce();
+    expect(handlers.onClipboardImageAdmissionResult).toHaveBeenCalledWith(admission);
+    expect(handlers.onClipboardImageGrant).toHaveBeenCalledWith(grant);
     expect(handlers.onClipboardImageResult).toHaveBeenCalledWith(result);
     for (const [name, handler] of Object.entries(handlers)) {
-      if (name !== "onClipboardImageResult") {
+      if (
+        name !== "onClipboardImageAdmissionResult" &&
+        name !== "onClipboardImageGrant" &&
+        name !== "onClipboardImageResult"
+      ) {
         expect(handler).not.toHaveBeenCalled();
       }
     }

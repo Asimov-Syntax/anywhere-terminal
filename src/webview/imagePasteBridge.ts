@@ -5,7 +5,7 @@
 // the running CLI and its platform (see clipboardImageSync).
 
 import type { PasteClipboardImageMessage } from "../types/messages";
-import type { ClipboardImageRequestCoordinator } from "./input/ClipboardImageRequestCoordinator";
+import type { ClipboardImageGrantContext } from "./input/ClipboardImageRequestCoordinator";
 
 /** First image/* item from a paste event, if any. */
 export function extractImageBlobFromClipboardItems(items: DataTransferItemList): File | null {
@@ -122,33 +122,28 @@ export async function ensurePngBlob(blob: Blob): Promise<Blob> {
  */
 export async function forwardImagePaste(
   blob: File,
-  tabId: string,
-  postMessage: (msg: PasteClipboardImageMessage) => void,
+  grant: ClipboardImageGrantContext,
   isModalActive: () => boolean = () => false,
-  coordinator?: ClipboardImageRequestCoordinator,
-): Promise<void> {
-  if (isModalActive()) {
-    return;
+): Promise<boolean> {
+  if (isModalActive() || !grant.isCurrent()) {
+    grant.settle("drop");
+    return false;
   }
   const png = await ensurePngBlob(blob);
-  if (isModalActive()) {
-    return;
+  if (isModalActive() || !grant.isCurrent()) {
+    grant.settle("drop");
+    return false;
   }
   const data = await blobToBase64(png);
-  if (isModalActive()) {
-    return;
+  if (isModalActive() || !grant.isCurrent()) {
+    grant.settle("drop");
+    return false;
   }
-  const request = {
-    type: "pasteClipboardImage" as const,
-    tabId,
+  return grant.postPreparation({
+    type: "pasteClipboardImage",
     mimeType: png.type || "image/png",
     data,
-  };
-  if (coordinator) {
-    coordinator.postCapturedImage(request, postMessage);
-    return;
-  }
-  postMessage(request);
+  });
 }
 
 /** Dedup window so keydown async probe + paste handler don't double-fire. */
@@ -172,24 +167,36 @@ export class ImagePasteDeduper {
  * Fallback when the paste event never fires: probe navigator.clipboard for an
  * image item after the paste shortcut keydown.
  */
-export async function probeClipboardForImageBlob(isModalActive: () => boolean = () => false): Promise<Blob | null> {
+export type ClipboardImageProbeResult =
+  | { outcome: "hit"; blob: Blob }
+  | { outcome: "miss" }
+  | { outcome: "unavailable" };
+
+export async function probeClipboardForImage(
+  isModalActive: () => boolean = () => false,
+): Promise<ClipboardImageProbeResult> {
   if (isModalActive() || !navigator.clipboard?.read) {
-    return null;
+    return { outcome: "unavailable" };
   }
   try {
     const items = await navigator.clipboard.read();
     if (isModalActive()) {
-      return null;
+      return { outcome: "unavailable" };
     }
     for (const item of items) {
       const imageType = item.types.find((t) => t.startsWith("image/"));
       if (imageType) {
         const blob = await item.getType(imageType);
-        return isModalActive() ? null : blob;
+        return isModalActive() ? { outcome: "unavailable" } : { outcome: "hit", blob };
       }
     }
+    return { outcome: "miss" };
   } catch {
-    // Permission denied or unsupported in this webview context.
+    return { outcome: "unavailable" };
   }
-  return null;
+}
+
+export async function probeClipboardForImageBlob(isModalActive: () => boolean = () => false): Promise<Blob | null> {
+  const result = await probeClipboardForImage(isModalActive);
+  return result.outcome === "hit" ? result.blob : null;
 }

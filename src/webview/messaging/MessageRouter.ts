@@ -7,6 +7,8 @@
 
 import type {
   AgentActivityStatusMessage,
+  ClipboardImageAdmissionResultMessage,
+  ClipboardImageGrantMessage,
   ClipboardImageResultMessage,
   CloseSplitPaneByIdMessage,
   ConfigUpdateMessage,
@@ -144,7 +146,9 @@ export interface MessageHandlers {
   // ── Subagent preview popup (preview-subagent-popup) ──
   // Optional: a webview with no terminal factory mounted safely ignores it.
   onSubagentPreviewResponse?(msg: SubagentPreviewResponseMessage): void;
-  // ── Correlated pasted-image preparation results ──
+  // ── Serialized clipboard-image operation lifecycle ──
+  onClipboardImageAdmissionResult(msg: ClipboardImageAdmissionResultMessage): void;
+  onClipboardImageGrant(msg: ClipboardImageGrantMessage): void;
   onClipboardImageResult(msg: ClipboardImageResultMessage): void;
   // ── Cursor Agent semantic status (integrate-cursor-agent) ──
   // Optional: a webview without a mounted status projection safely ignores it.
@@ -321,6 +325,12 @@ export function createMessageRouter(handlers: MessageHandlers): (msg: ExtensionT
         break;
       case "subagentPreviewResponse":
         handlers.onSubagentPreviewResponse?.(msg);
+        break;
+      case "clipboardImageAdmissionResult":
+        handlers.onClipboardImageAdmissionResult(msg);
+        break;
+      case "clipboardImageGrant":
+        handlers.onClipboardImageGrant(msg);
         break;
       case "clipboardImageResult":
         handlers.onClipboardImageResult(msg);

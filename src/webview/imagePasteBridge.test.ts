@@ -10,7 +10,6 @@ import {
   isPasteShortcut,
   shouldHostReadOsClipboardImage,
 } from "./imagePasteBridge";
-import { ClipboardImageRequestCoordinator } from "./input/ClipboardImageRequestCoordinator";
 
 describe("extractImageBlobFromClipboardItems", () => {
   it("returns the first image/* item as a File", () => {
@@ -117,32 +116,51 @@ describe("isPasteShortcut", () => {
 });
 
 describe("forwardImagePaste", () => {
-  it("posts pasteClipboardImage with a base64 payload (host resolves the trigger)", async () => {
-    const postMessage = vi.fn();
+  it("encodes only granted work and posts the preparation through its host lease", async () => {
+    const postPreparation = vi.fn((_preparation: unknown) => true);
+    const settle = vi.fn(() => true);
     const blob = new File([new Uint8Array([0x89, 0x50])], "shot.png", { type: "image/png" });
 
-    await forwardImagePaste(blob, "pane-1", postMessage);
+    await expect(
+      forwardImagePaste(blob, {
+        requestId: "captured-request",
+        hostLeaseId: "host-lease",
+        tabId: "pane-1",
+        operationKind: "webview-captured",
+        isCurrent: () => true,
+        postPreparation,
+        settle,
+      }),
+    ).resolves.toBe(true);
 
-    expect(postMessage).toHaveBeenCalledTimes(1);
-    const msg = postMessage.mock.calls[0][0];
-    expect(msg.type).toBe("pasteClipboardImage");
-    expect(msg.tabId).toBe("pane-1");
-    expect(msg.mimeType).toBe("image/png");
-    expect(msg).not.toHaveProperty("trigger");
-    expect(typeof msg.data).toBe("string");
-    expect(msg.data.length).toBeGreaterThan(0);
+    expect(postPreparation).toHaveBeenCalledTimes(1);
+    const preparation = postPreparation.mock.calls[0][0] as { type: string; mimeType: string; data: string };
+    expect(preparation.type).toBe("pasteClipboardImage");
+    expect(preparation.mimeType).toBe("image/png");
+    expect(typeof preparation.data).toBe("string");
+    expect(preparation.data.length).toBeGreaterThan(0);
+    expect(settle).not.toHaveBeenCalled();
   });
 
-  it("serializes a coordinator-created request id with the captured-image request", async () => {
-    const postMessage = vi.fn();
-    const coordinator = new ClipboardImageRequestCoordinator({ idFactory: () => "captured-request" });
+  it("drops stale granted work without encoding or posting a preparation", async () => {
     const blob = new File([new Uint8Array([0x89, 0x50])], "shot.png", { type: "image/png" });
+    const postPreparation = vi.fn((_preparation: unknown) => true);
+    const settle = vi.fn(() => true);
 
-    await forwardImagePaste(blob, "pane-1", postMessage, () => false, coordinator);
+    await expect(
+      forwardImagePaste(blob, {
+        requestId: "captured-request",
+        hostLeaseId: "host-lease",
+        tabId: "pane-1",
+        operationKind: "webview-captured",
+        isCurrent: () => false,
+        postPreparation,
+        settle,
+      }),
+    ).resolves.toBe(false);
 
-    expect(postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "pasteClipboardImage", tabId: "pane-1", requestId: "captured-request" }),
-    );
+    expect(postPreparation).not.toHaveBeenCalled();
+    expect(settle).toHaveBeenCalledWith("drop");
   });
 });
 

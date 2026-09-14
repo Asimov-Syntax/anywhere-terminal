@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClipboardImageResultMessage } from "../../types/messages";
+import type { ClipboardImageOperationKind, LeasedClipboardImageResultMessage } from "../../types/messages";
 import { ClipboardImageRequestCoordinator } from "./ClipboardImageRequestCoordinator";
 import { createClipboardImageResultHandler, createTerminalCaptureAdapters } from "./TerminalCaptureOwnership";
 
@@ -109,6 +109,24 @@ function semanticModal(attributes: Record<string, string> = {}): HTMLElement {
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
   let resolve!: (value: T) => void;
   return { promise: new Promise<T>((resolvePromise) => (resolve = resolvePromise)), resolve };
+}
+
+function acceptAndGrant(
+  coordinator: ClipboardImageRequestCoordinator,
+  requestId: string,
+  tabId: string,
+  operationKind: ClipboardImageOperationKind,
+  hostLeaseId = `lease-${requestId}`,
+): void {
+  coordinator.handleAdmissionResult({
+    type: "clipboardImageAdmissionResult",
+    status: "accepted",
+    requestId,
+    hostLeaseId,
+    tabId,
+    operationKind,
+  });
+  coordinator.handleGrant({ type: "clipboardImageGrant", requestId, hostLeaseId, tabId, operationKind });
 }
 
 afterEach(() => {
@@ -261,7 +279,7 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     expect(harness.postMessage).toHaveBeenCalledTimes(2);
   });
 
-  it("preserves the Windows host-image fallback protocol", () => {
+  it("admits Windows host-image fallback before starting the host read", async () => {
     const harness = createHarness({ isWindows: true });
     const fileTree = document.createElement("button");
     document.body.append(fileTree);
@@ -269,30 +287,89 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(harness.postMessage).toHaveBeenCalledWith({
-      type: "pasteOsClipboardImage",
-      tabId: "split-pane",
+      type: "clipboardImageAdmission",
       requestId: "request-1",
+      tabId: "split-pane",
+      operationKind: "os-clipboard-paste",
+    });
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "pasteOsClipboardImage" }));
+
+    acceptAndGrant(harness.coordinator, "request-1", "split-pane", "os-clipboard-paste");
+    await Promise.resolve();
+    expect(harness.postMessage).toHaveBeenCalledWith({
+      type: "pasteOsClipboardImage",
+      requestId: "request-1",
+      hostLeaseId: "lease-request-1",
+      tabId: "split-pane",
     });
   });
 
-  it("preserves the macOS Ctrl+V preview protocol when clipboard image probing misses", async () => {
+  it("starts macOS Ctrl+V probing only after grant and falls back under the same lease", async () => {
     vi.useFakeTimers();
     const harness = createHarness({ isMac: true });
     const fileTree = document.createElement("button");
     document.body.append(fileTree);
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read: vi.fn(async () => []) } });
+    const read = vi.fn(async () => []);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
 
-    dispatchKey(fileTree, { key: "v", ctrlKey: true });
-    await vi.runAllTimersAsync();
+    const event = dispatchKey(fileTree, { key: "v", ctrlKey: true });
+    await vi.advanceTimersByTimeAsync(150);
 
+    expect(event.defaultPrevented).toBe(false);
+    expect(harness.postMessage).toHaveBeenCalledWith({
+      type: "clipboardImageAdmission",
+      requestId: "request-1",
+      tabId: "split-pane",
+      operationKind: "os-clipboard-preview",
+    });
+    expect(read).not.toHaveBeenCalled();
+
+    acceptAndGrant(harness.coordinator, "request-1", "split-pane", "os-clipboard-preview");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledOnce();
     expect(harness.postMessage).toHaveBeenCalledWith({
       type: "requestClipboardImagePreview",
-      tabId: "split-pane",
       requestId: "request-1",
+      hostLeaseId: "lease-request-1",
+      tabId: "split-pane",
     });
   });
 
-  it("vetoes a permitted paste probe at the timer boundary before clipboard access", async () => {
+  it("settles a granted macOS Ctrl+V browser hit without a second terminal trigger", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ isMac: true });
+    const fileTree = document.createElement("button");
+    document.body.append(fileTree);
+    const blob = new Blob(["image"], { type: "image/png" });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        read: vi.fn(async () => [{ types: ["image/png"], getType: vi.fn(async () => blob) }]),
+      },
+    });
+
+    dispatchKey(fileTree, { key: "v", ctrlKey: true });
+    await vi.advanceTimersByTimeAsync(150);
+    acceptAndGrant(harness.coordinator, "request-1", "split-pane", "os-clipboard-preview");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(harness.addImage).toHaveBeenCalledOnce();
+    expect(harness.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "clipboardImageSettlement",
+        requestId: "request-1",
+        hostLeaseId: "lease-request-1",
+        disposition: "complete",
+      }),
+    );
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "input" }));
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "pasteClipboardImage" }));
+  });
+
+  it("vetoes a permitted paste probe at the timer boundary before admission or clipboard access", async () => {
     vi.useFakeTimers();
     const harness = createHarness();
     const fileTree = document.createElement("button");
@@ -309,7 +386,7 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     expect(harness.postMessage).not.toHaveBeenCalled();
   });
 
-  it("vetoes a permitted paste probe after its clipboard await before cache mutation or messaging", async () => {
+  it("drops a granted probe when a modal appears during clipboard read", async () => {
     vi.useFakeTimers();
     const harness = createHarness();
     const fileTree = document.createElement("button");
@@ -323,6 +400,7 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
 
     dispatchKey(fileTree, { key: "v", ctrlKey: true });
     await vi.advanceTimersByTimeAsync(150);
+    acceptAndGrant(harness.coordinator, "request-1", "split-pane", "webview-captured");
     semanticModal();
     clipboardRead.resolve([{ types: ["image/png"], getType } as unknown as ClipboardItem]);
     await Promise.resolve();
@@ -330,53 +408,76 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
 
     expect(getType).not.toHaveBeenCalled();
     expect(harness.addImage).not.toHaveBeenCalled();
-    expect(harness.postMessage).not.toHaveBeenCalled();
+    expect(harness.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
+    );
   });
 
-  it("rechecks a newly active modal after image encoding before the terminal message", async () => {
-    const harness = createHarness();
-    const fileTree = document.createElement("button");
-    document.body.append(fileTree);
-    const encoding = deferred<ArrayBuffer>();
-    const file = new File(["image"], "shot.png", { type: "image/png" });
-    Object.defineProperty(file, "arrayBuffer", { value: () => encoding.promise });
-
-    dispatchPaste(fileTree, imageData(file));
-    await Promise.resolve();
-    semanticModal();
-    encoding.resolve(new TextEncoder().encode("image").buffer);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(harness.addImage).toHaveBeenCalledWith(file);
-    expect(harness.postMessage).not.toHaveBeenCalled();
-  });
-
-  it("registers a captured-image request before its outbound post", async () => {
+  it("defers captured-image cache, normalization, and encoding until grant", async () => {
     const harness = createHarness({}, ["captured-request"]);
     const target = document.createElement("button");
     document.body.append(target);
+    const encoding = deferred<ArrayBuffer>();
+    const file = new File(["image"], "shot.png", { type: "image/png" });
+    const arrayBuffer = vi.fn(() => encoding.promise);
+    Object.defineProperty(file, "arrayBuffer", { value: arrayBuffer });
 
-    dispatchPaste(target, imageData(new File(["image"], "shot.png", { type: "image/png" })));
-    await vi.waitFor(() =>
-      expect(harness.postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "pasteClipboardImage",
-          tabId: "split-pane",
-          requestId: "captured-request",
-        }),
-      ),
-    );
+    dispatchPaste(target, imageData(file));
+    expect(harness.postMessage).toHaveBeenCalledWith({
+      type: "clipboardImageAdmission",
+      requestId: "captured-request",
+      tabId: "split-pane",
+      operationKind: "webview-captured",
+    });
+    expect(harness.addImage).not.toHaveBeenCalled();
+    expect(arrayBuffer).not.toHaveBeenCalled();
 
-    expect(
-      harness.coordinator.consume({
-        type: "clipboardImageResult",
+    acceptAndGrant(harness.coordinator, "captured-request", "split-pane", "webview-captured", "captured-lease");
+    await Promise.resolve();
+    expect(harness.addImage).toHaveBeenCalledWith(file);
+    expect(arrayBuffer).toHaveBeenCalledOnce();
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "pasteClipboardImage" }));
+
+    encoding.resolve(new TextEncoder().encode("image").buffer);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(harness.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "pasteClipboardImage",
         requestId: "captured-request",
+        hostLeaseId: "captured-lease",
         tabId: "split-pane",
-        operationKind: "webview-captured",
-        outcome: "miss",
       }),
-    ).not.toBeNull();
+    );
+  });
+
+  it("abandons a pending shortcut admission when native text paste supersedes it", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({}, ["probe"]);
+    const target = document.createElement("button");
+    document.body.append(target);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read: vi.fn() } });
+
+    dispatchKey(target, { key: "v", ctrlKey: true });
+    await vi.advanceTimersByTimeAsync(150);
+    dispatchPaste(target, { items: { length: 0 }, getData: () => "text" } as unknown as DataTransfer);
+    harness.coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "probe",
+      hostLeaseId: "probe-lease",
+      tabId: "split-pane",
+      operationKind: "webview-captured",
+    });
+
+    expect(harness.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "clipboardImageSettlement",
+        requestId: "probe",
+        hostLeaseId: "probe-lease",
+        disposition: "drop",
+      }),
+    );
   });
 
   it("disposes pending image requests with the capture adapter lifecycle", () => {
@@ -386,55 +487,65 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     dispatchPaste(target, { items: { length: 0 }, getData: () => "" } as unknown as DataTransfer);
 
     captureAdapterCleanups.pop()?.();
+    harness.coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "pending-request",
+      hostLeaseId: "late-lease",
+      tabId: "split-pane",
+      operationKind: "os-clipboard-paste",
+    });
 
-    expect(
-      harness.coordinator.consume({
-        type: "clipboardImageResult",
-        requestId: "pending-request",
-        tabId: "split-pane",
-        operationKind: "os-clipboard-paste",
-        outcome: "miss",
-      }),
-    ).toBeNull();
+    expect(harness.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "pasteOsClipboardImage", hostLeaseId: "late-lease" }),
+    );
   });
 });
 
-describe("correlated clipboard-image result commit", () => {
+describe("correlated clipboard-image result settlement", () => {
   function resultHarness(ids: string[]) {
     const coordinator = new ClipboardImageRequestCoordinator({ idFactory: () => ids.shift() ?? "unexpected-id" });
-    const effects: string[] = [];
-    const add = vi.fn(() => effects.push("cache"));
-    const postMessage = vi.fn(() => effects.push("input"));
+    const add = vi.fn();
+    const postMessage = vi.fn<(message: unknown) => void>();
     let modalActive = false;
     const handleResult = createClipboardImageResultHandler({
       clipboardImageRequests: coordinator,
       getPastedImageStore: () => ({ add }),
-      postMessage,
       hasActiveSemanticModal: () => modalActive,
     });
+    const prepare = (requestId: string, tabId: string, operationKind: ClipboardImageOperationKind) => {
+      coordinator.request(operationKind, tabId, postMessage, (grant) => {
+        if (operationKind === "webview-captured") {
+          grant.postPreparation({ type: "pasteClipboardImage", mimeType: "image/png", data: "cG5n" });
+        } else if (operationKind === "os-clipboard-preview") {
+          grant.postPreparation({ type: "requestClipboardImagePreview" });
+        } else {
+          grant.postPreparation({ type: "pasteOsClipboardImage" });
+        }
+      });
+      acceptAndGrant(coordinator, requestId, tabId, operationKind);
+    };
     return {
       coordinator,
-      effects,
       add,
       postMessage,
       handleResult,
+      prepare,
       setModal: (active: boolean) => (modalActive = active),
     };
   }
 
-  it("commits each live hit to only its captured operation effects", () => {
+  it("maps live hits to host settlement and never posts generic terminal input", () => {
     const harness = resultHarness(["captured", "preview", "windows"]);
-    harness.coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "pane-a", mimeType: "image/png", data: "cG5n" },
-      vi.fn(),
-    );
-    harness.coordinator.postOsClipboardPreview({ type: "requestClipboardImagePreview", tabId: "pane-b" }, vi.fn());
-    harness.coordinator.postOsClipboardPaste({ type: "pasteOsClipboardImage", tabId: "pane-c" }, vi.fn());
+    harness.prepare("captured", "pane-a", "webview-captured");
+    harness.prepare("preview", "pane-b", "os-clipboard-preview");
+    harness.prepare("windows", "pane-c", "os-clipboard-paste");
 
-    const results: ClipboardImageResultMessage[] = [
+    const results: LeasedClipboardImageResultMessage[] = [
       {
         type: "clipboardImageResult",
         requestId: "captured",
+        hostLeaseId: "lease-captured",
         tabId: "pane-a",
         operationKind: "webview-captured",
         outcome: "hit",
@@ -443,6 +554,7 @@ describe("correlated clipboard-image result commit", () => {
       {
         type: "clipboardImageResult",
         requestId: "preview",
+        hostLeaseId: "lease-preview",
         tabId: "pane-b",
         operationKind: "os-clipboard-preview",
         outcome: "hit",
@@ -452,6 +564,7 @@ describe("correlated clipboard-image result commit", () => {
       {
         type: "clipboardImageResult",
         requestId: "windows",
+        hostLeaseId: "lease-windows",
         tabId: "pane-c",
         operationKind: "os-clipboard-paste",
         outcome: "hit",
@@ -464,66 +577,54 @@ describe("correlated clipboard-image result commit", () => {
       harness.handleResult(result);
     }
 
-    expect(harness.postMessage).toHaveBeenNthCalledWith(1, {
-      type: "input",
-      tabId: "pane-a",
-      data: "captured-trigger",
-    });
-    expect(harness.postMessage).toHaveBeenNthCalledWith(2, {
-      type: "input",
-      tabId: "pane-c",
-      data: "windows-trigger",
-    });
+    const settlements = harness.postMessage.mock.calls
+      .map(([message]) => message as { type?: string; requestId?: string; disposition?: string })
+      .filter((message) => message.type === "clipboardImageSettlement");
+    expect(settlements).toEqual([
+      expect.objectContaining({ requestId: "captured", disposition: "commit" }),
+      expect.objectContaining({ requestId: "preview", disposition: "complete" }),
+      expect.objectContaining({ requestId: "windows", disposition: "commit" }),
+    ]);
     expect(harness.add).toHaveBeenCalledTimes(2);
-    expect(harness.effects).toEqual(["input", "cache", "cache", "input"]);
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "input" }));
   });
 
-  it("consumes modal-denied hits and misses exactly once while mismatches remain coordinator-owned", () => {
-    const harness = resultHarness(["modal", "miss", "mismatch"]);
-    harness.coordinator.postCapturedImage(
-      { type: "pasteClipboardImage", tabId: "pane-a", mimeType: "image/png", data: "cG5n" },
-      vi.fn(),
-    );
-    harness.coordinator.postOsClipboardPreview({ type: "requestClipboardImagePreview", tabId: "pane-b" }, vi.fn());
-    harness.coordinator.postOsClipboardPaste({ type: "pasteOsClipboardImage", tabId: "pane-c" }, vi.fn());
-
-    const modalResult: ClipboardImageResultMessage = {
+  it("drops modal-denied hits and settles preview misses without replay", () => {
+    const harness = resultHarness(["modal", "miss"]);
+    harness.prepare("modal", "pane-a", "webview-captured");
+    harness.prepare("miss", "pane-b", "os-clipboard-preview");
+    const modalResult: LeasedClipboardImageResultMessage = {
       type: "clipboardImageResult",
       requestId: "modal",
+      hostLeaseId: "lease-modal",
       tabId: "pane-a",
       operationKind: "webview-captured",
       outcome: "hit",
       trigger: "trigger",
     };
+    const missResult: LeasedClipboardImageResultMessage = {
+      type: "clipboardImageResult",
+      requestId: "miss",
+      hostLeaseId: "lease-miss",
+      tabId: "pane-b",
+      operationKind: "os-clipboard-preview",
+      outcome: "miss",
+    };
+
     harness.setModal(true);
     harness.handleResult(modalResult);
     harness.setModal(false);
     harness.handleResult(modalResult);
-    harness.handleResult({
-      type: "clipboardImageResult",
-      requestId: "miss",
-      tabId: "pane-b",
-      operationKind: "os-clipboard-preview",
-      outcome: "miss",
-    });
-    harness.handleResult({
-      type: "clipboardImageResult",
-      requestId: "mismatch",
-      tabId: "wrong-pane",
-      operationKind: "os-clipboard-paste",
-      outcome: "miss",
-    });
+    harness.handleResult(missResult);
+    harness.handleResult(missResult);
 
+    const settlements = harness.postMessage.mock.calls
+      .map(([message]) => message as { type?: string; requestId?: string; disposition?: string })
+      .filter((message) => message.type === "clipboardImageSettlement");
+    expect(settlements).toEqual([
+      expect.objectContaining({ requestId: "modal", disposition: "drop" }),
+      expect.objectContaining({ requestId: "miss", disposition: "complete" }),
+    ]);
     expect(harness.add).not.toHaveBeenCalled();
-    expect(harness.postMessage).not.toHaveBeenCalled();
-    expect(
-      harness.coordinator.consume({
-        type: "clipboardImageResult",
-        requestId: "mismatch",
-        tabId: "pane-c",
-        operationKind: "os-clipboard-paste",
-        outcome: "miss",
-      }),
-    ).not.toBeNull();
   });
 });
