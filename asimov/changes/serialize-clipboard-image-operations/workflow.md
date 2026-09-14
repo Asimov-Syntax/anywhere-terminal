@@ -8,7 +8,7 @@
 
 - [x] Gate 1: direction approved — user selected one queue for captured write, Windows read plus trigger, and preview read; host grant queue capacity 16, metadata only, drop newest
 - [x] `asm change validate` passes
-- [ ] Gate 2: revised plan pending — explicit approval required for correlated revocation and safe indefinite stall on unfinished client/filesystem work
+- [x] Gate 2: revised plan approved — user accepted correlated revocation and safety-first indefinite stall on unfinished client/filesystem work on 2026-09-15
 
 ## Implement
 
@@ -32,7 +32,7 @@
 Blueprint: none
 Lane: full (standard) — activation-scoped shared-resource state machine spans webview, both provider families, session authority and extension assembly | flags: cross-boundary, security-privacy, re-review
 Admission: new-owner — activation-scoped clipboard-image operation lease and authenticated settlement queue
-Planned at: 54804263
+Planned at: 81083830
 
 Parent: `correlate-clipboard-image-commit` cycle 1 round 1 F001/F003; its review cannot approve or archive until this successor reviews to APPROVE and archives.
 Grandparent: `guard-terminal-capture-input` cycle 1 round 1 F002 remains blocked behind the parent.
@@ -55,3 +55,4 @@ Review cycle 1 round 2: BLOCK — F001 accepted because host absolute `expiresAt
 Round-2 impact manifest: grants no longer expose host wall-clock time; the queue enters `revocation-pending` at the host deadline and accepts matching settlement only as a no-write acknowledgment. The coordinator clears the correlated lease before that acknowledgment and retains an abandoned admitted tombstone so a late grant is dropped. Preparing drops abort but retain ownership until the Promise settles. Finder file-URL reads restore the regular-file gate and await bounded filesystem work directly, so abort cannot detach it. Verification: task 7_1 passed 9 files / 119 tests plus type check; final gate passed type check, lint with 7 pre-existing warnings, and 341 files / 8,242 tests.
 Witnesses after round-2 remediation: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass — independent host/webview clocks, failed revocation delivery, client-dropped preparation, aborted Finder read, and child-close retention; OBL-5 pass; OBL-6 pass — delayed browser probe cannot cache after revocation acknowledgment and successor grant; OBL-7 pass; OBL-8 pass; OBL-9 pass.
 Review handback after attempted round 3: verification refused because task 7_1 changed approved D2-D4/D8 and expiry requirements. Gate 2 reopened. Required user decision: accept correlated revocation plus safety-first indefinite stall when an authorized webview cannot acknowledge or Finder filesystem work cannot settle; F001/F003 remain open and F004 remains audit backlog until that decision is approved and discovery review runs.
+Revised plan approval: on 2026-09-15 the user explicitly approved the correlated-revocation protocol and safety-first indefinite-stall availability tradeoff, and requested review. Resume with a new discovery review cycle retaining F001/F003 and F004 audit-backlog continuity.
