@@ -11,7 +11,7 @@
     - Verify: command pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts
   - **Plan**: `src/types/messages.ts`, `src/providers/ClipboardImageOperationQueue.ts`, `src/providers/ClipboardImageOperationQueue.test.ts` define admission, fresh host lease ids, grant, prepare, result, settlement, retained host trigger, FIFO release, token-checked callbacks, and atomic write-finally-release behavior. Tests inject admission, grant, and result delivery throw, false, rejection, never-settling Thenable, early reply, PTY-write throw, replay, and wrong-state messages.
 
-- [ ] 1_2 Bound admission, deadlines, cancellation, and disposal
+- [x] 1_2 Bound admission, deadlines, cancellation, and disposal — verified: pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts exit 0
   - **Deps**: 1_1
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-queue-admission, clipboard-image-provisional-capture, clipboard-image-expiry-and-revocation}; design.md D3, design.md D4; design.md OBL-2, design.md OBL-4
   - **Boundary**: No capacity above 16, alternative drop policy, provider lifecycle, payload encoding, or OS process cancellation.

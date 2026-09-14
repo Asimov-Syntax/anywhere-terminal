@@ -8,11 +8,22 @@ import type {
   LeasedClipboardImageResultMessage,
 } from "../types/messages";
 
+export const CLIPBOARD_IMAGE_OPERATION_CAPACITY = 16;
+export const CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS = 15_000;
+
+type Timer = unknown;
+
+export interface ClipboardImageOperationScheduler {
+  setTimeout(callback: () => void, delayMs: number): Timer;
+  clearTimeout(timer: Timer): void;
+}
+
 export type ClipboardImageOperationState =
   | "admission-accepted"
   | "queued"
   | "granted"
   | "preparing"
+  | "revoked-preparing"
   | "awaiting-settlement"
   | "terminal";
 
@@ -42,6 +53,10 @@ export interface ClipboardImageOperationAdmission<TOrigin extends ClipboardImage
   viewId: string;
   terminalAuthority: TTerminalAuthority;
 }
+
+export type ClipboardImageAdmissionDecision =
+  | { status: "accepted"; hostLeaseId: ClipboardImageHostLeaseId }
+  | { status: "busy" };
 
 export interface ClipboardImageOperationSettlement<TOrigin extends ClipboardImageMessageTarget>
   extends ClipboardImageOperationReference<TOrigin> {
@@ -87,7 +102,10 @@ export type ClipboardImageTerminalOutcome =
   | "completed"
   | "dropped"
   | "delivery-failed"
-  | "preparation-failed";
+  | "preparation-failed"
+  | "expired"
+  | "canceled"
+  | "disposed";
 
 export type ClipboardImageSettlementResult =
   | "ignored"
@@ -113,6 +131,8 @@ export interface ClipboardImageTerminalEvent extends ClipboardImageOperationSnap
 
 export interface ClipboardImageOperationQueueOptions<TTerminalAuthority> {
   createHostLeaseId?: () => ClipboardImageHostLeaseId;
+  clock?: () => number;
+  scheduler?: ClipboardImageOperationScheduler;
   isTerminalAuthorityCurrent: (authority: TTerminalAuthority) => boolean;
   writeTerminalTrigger: (authority: TTerminalAuthority, trigger: string) => boolean;
   onStateChange?: (snapshot: ClipboardImageOperationSnapshot) => void;
@@ -124,27 +144,39 @@ interface QueueEntry<TOrigin extends ClipboardImageMessageTarget, TTerminalAutho
   readonly token: symbol;
   readonly origin: TOrigin;
   readonly terminalAuthority: TTerminalAuthority;
+  timer?: Timer;
+  expiresAt?: number;
   prepareAbortController?: AbortController;
+  revokedOutcome?: Extract<ClipboardImageTerminalOutcome, "expired" | "canceled" | "disposed">;
   preparedOutcome?: "hit" | "miss";
   trigger?: string;
 }
 
-/**
- * Activation-owned FIFO for clipboard-image operations. Capacity, deadlines,
- * cancellation, and disposal are added by task 1_2; all transitions already
- * pass through token-checked state and terminal hooks so those policies cannot
- * create a second release owner.
- */
+const defaultScheduler: ClipboardImageOperationScheduler = {
+  setTimeout: (callback, delayMs) => {
+    const timer = setTimeout(callback, delayMs);
+    timer.unref?.();
+    return timer;
+  },
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
+
+/** Activation-owned bounded FIFO for clipboard-image operations. */
 export class ClipboardImageOperationQueue<
   TOrigin extends ClipboardImageMessageTarget = ClipboardImageMessageTarget,
   TTerminalAuthority = unknown,
 > {
   private readonly entries: QueueEntry<TOrigin, TTerminalAuthority>[] = [];
   private readonly createHostLeaseId: () => ClipboardImageHostLeaseId;
+  private readonly clock: () => number;
+  private readonly scheduler: ClipboardImageOperationScheduler;
   private leaseSequence = 0;
+  private disposed = false;
 
   constructor(private readonly options: ClipboardImageOperationQueueOptions<TTerminalAuthority>) {
     this.createHostLeaseId = options.createHostLeaseId ?? randomUUID;
+    this.clock = options.clock ?? Date.now;
+    this.scheduler = options.scheduler ?? defaultScheduler;
   }
 
   get size(): number {
@@ -155,7 +187,30 @@ export class ClipboardImageOperationQueue<
     return this.entries.map((entry) => this.snapshot(entry));
   }
 
-  admit(admission: ClipboardImageOperationAdmission<TOrigin, TTerminalAuthority>): ClipboardImageHostLeaseId {
+  cancelOrigin(origin: TOrigin): void {
+    for (const entry of [...this.entries]) {
+      if (entry.origin === origin) {
+        this.revokeOrFinish(entry, "canceled");
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    for (const entry of [...this.entries]) {
+      this.revokeOrFinish(entry, "disposed");
+    }
+  }
+
+  admit(admission: ClipboardImageOperationAdmission<TOrigin, TTerminalAuthority>): ClipboardImageAdmissionDecision {
+    if (this.disposed || this.entries.length >= CLIPBOARD_IMAGE_OPERATION_CAPACITY) {
+      this.deliverBusy(admission);
+      return { status: "busy" };
+    }
+
     const entry: QueueEntry<TOrigin, TTerminalAuthority> = {
       ...admission,
       hostLeaseId: this.mintFreshLeaseId(),
@@ -163,7 +218,7 @@ export class ClipboardImageOperationQueue<
       state: "admission-accepted",
     };
     this.entries.push(entry);
-    this.emitState(entry);
+    this.transition(entry, "admission-accepted");
 
     this.deliver(
       entry,
@@ -182,7 +237,7 @@ export class ClipboardImageOperationQueue<
       },
     );
 
-    return entry.hostLeaseId;
+    return { status: "accepted", hostLeaseId: entry.hostLeaseId };
   }
 
   prepare(
@@ -212,7 +267,7 @@ export class ClipboardImageOperationQueue<
 
     Promise.resolve(preparation).then(
       (result) => this.preparationFinished(entry.token, result),
-      (error: unknown) => this.finishIfCurrent(entry.token, "preparing", "preparation-failed", error),
+      (error: unknown) => this.preparationRejected(entry.token, error),
     );
     return true;
   }
@@ -266,8 +321,11 @@ export class ClipboardImageOperationQueue<
   }
 
   private grantHead(): void {
+    if (this.disposed) {
+      return;
+    }
     const entry = this.entries[0];
-    if (!entry || entry.state !== "queued") {
+    if (!entry || entry.state !== "queued" || this.expireIfDue(entry)) {
       return;
     }
     if (!this.authorityIsCurrent(entry)) {
@@ -287,7 +345,17 @@ export class ClipboardImageOperationQueue<
 
   private preparationFinished(token: symbol, result: ClipboardImagePreparedResult): void {
     const entry = this.findByToken(token);
-    if (!entry || entry.state !== "preparing") {
+    if (!entry) {
+      return;
+    }
+    if (entry.state === "preparing") {
+      this.expireIfDue(entry);
+    }
+    if (entry.state === "revoked-preparing") {
+      this.finish(entry, entry.revokedOutcome ?? "canceled");
+      return;
+    }
+    if (entry.state !== "preparing") {
       return;
     }
     if (
@@ -307,6 +375,20 @@ export class ClipboardImageOperationQueue<
     const message = this.resultMessage(entry, result);
     this.transition(entry, "awaiting-settlement");
     this.deliver(entry, "awaiting-settlement", message);
+  }
+
+  private preparationRejected(token: symbol, error: unknown): void {
+    const entry = this.findByToken(token);
+    if (!entry) {
+      return;
+    }
+    if (entry.state === "revoked-preparing") {
+      this.finish(entry, entry.revokedOutcome ?? "canceled", error);
+      return;
+    }
+    if (entry.state === "preparing") {
+      this.finish(entry, "preparation-failed", error);
+    }
   }
 
   private resultMessage(
@@ -371,8 +453,10 @@ export class ClipboardImageOperationQueue<
     ...states: ClipboardImageOperationState[]
   ): QueueEntry<TOrigin, TTerminalAuthority> | undefined {
     const entry = this.entries[0];
-    return entry &&
-      states.includes(entry.state) &&
+    if (!entry || this.expireIfDue(entry)) {
+      return undefined;
+    }
+    return states.includes(entry.state) &&
       entry.hostLeaseId === reference.hostLeaseId &&
       entry.requestId === reference.requestId &&
       entry.origin === reference.origin &&
@@ -412,7 +496,7 @@ export class ClipboardImageOperationQueue<
       }
       observed = true;
       const current = this.findByToken(entry.token);
-      if (!current || current.state !== deliveredState) {
+      if (!current || current.state !== deliveredState || this.expireIfDue(current)) {
         return;
       }
       if (!delivered) {
@@ -462,6 +546,7 @@ export class ClipboardImageOperationQueue<
     if (index < 0) {
       return;
     }
+    this.clearDeadline(entry);
     this.entries.splice(index, 1);
     if (index === 0) {
       this.grantHead();
@@ -469,8 +554,78 @@ export class ClipboardImageOperationQueue<
   }
 
   private transition(entry: QueueEntry<TOrigin, TTerminalAuthority>, state: ClipboardImageOperationState): void {
+    this.clearDeadline(entry);
     entry.state = state;
+    if (state !== "terminal" && state !== "revoked-preparing") {
+      entry.expiresAt = this.clock() + CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS;
+      const token = entry.token;
+      entry.timer = this.scheduler.setTimeout(() => {
+        const current = this.findByToken(token);
+        if (current?.state === state) {
+          this.revokeOrFinish(current, "expired");
+        }
+      }, CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS);
+    }
     this.emitState(entry);
+  }
+
+  private clearDeadline(entry: QueueEntry<TOrigin, TTerminalAuthority>): void {
+    if (entry.timer !== undefined) {
+      this.scheduler.clearTimeout(entry.timer);
+      entry.timer = undefined;
+    }
+    entry.expiresAt = undefined;
+  }
+
+  private expireIfDue(entry: QueueEntry<TOrigin, TTerminalAuthority>): boolean {
+    if (entry.expiresAt === undefined || this.clock() < entry.expiresAt) {
+      return false;
+    }
+    this.revokeOrFinish(entry, "expired");
+    return true;
+  }
+
+  private revokeOrFinish(
+    entry: QueueEntry<TOrigin, TTerminalAuthority>,
+    outcome: Extract<ClipboardImageTerminalOutcome, "expired" | "canceled" | "disposed">,
+  ): void {
+    if (entry.state === "terminal") {
+      return;
+    }
+    if (entry.state === "revoked-preparing") {
+      return;
+    }
+    if (entry.state !== "preparing") {
+      this.finish(entry, outcome);
+      return;
+    }
+
+    entry.revokedOutcome = outcome;
+    this.transition(entry, "revoked-preparing");
+    try {
+      entry.prepareAbortController?.abort();
+    } catch {
+      // The preparation Promise remains the physical lease owner until it settles.
+    }
+  }
+
+  private deliverBusy(admission: ClipboardImageOperationAdmission<TOrigin, TTerminalAuthority>): void {
+    try {
+      const delivery = admission.origin.postMessage({
+        type: "clipboardImageAdmissionResult",
+        status: "busy",
+        requestId: admission.requestId,
+        tabId: admission.terminalId,
+        operationKind: admission.operationKind,
+      });
+      try {
+        delivery.then(undefined, () => {});
+      } catch {
+        // The webview's provisional admission deadline clears an undelivered busy result.
+      }
+    } catch {
+      // The webview's provisional admission deadline clears an undelivered busy result.
+    }
   }
 
   private emitState(entry: QueueEntry<TOrigin, TTerminalAuthority>): void {
