@@ -648,7 +648,6 @@ export class TerminalEditorProvider {
 
         case "clipboardImageAdmission":
           if (
-            this.clipboardImageQueue &&
             typeof message.requestId === "string" &&
             message.requestId.length > 0 &&
             typeof message.tabId === "string" &&
@@ -661,16 +660,24 @@ export class TerminalEditorProvider {
               this._viewId,
               origin,
             );
-            if (terminalAuthority) {
-              this.clipboardImageQueue.admit({
+            if (!this.clipboardImageQueue || !terminalAuthority) {
+              postOnce(origin, {
+                type: "clipboardImageAdmissionResult",
+                status: "rejected",
                 requestId: message.requestId,
-                terminalId: message.tabId,
+                tabId: message.tabId,
                 operationKind: message.operationKind,
-                origin,
-                viewId: this._viewId,
-                terminalAuthority,
               });
+              break;
             }
+            this.clipboardImageQueue.admit({
+              requestId: message.requestId,
+              terminalId: message.tabId,
+              operationKind: message.operationKind,
+              origin,
+              viewId: this._viewId,
+              terminalAuthority,
+            });
           }
           break;
 

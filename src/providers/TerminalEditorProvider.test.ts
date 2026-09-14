@@ -363,6 +363,36 @@ describe("TerminalEditorProvider: correlated clipboard-image preparation", () =>
     sm.dispose();
   });
 
+  it("returns rejected admission when the target has no live terminal authority", async () => {
+    const ctx = createMockContext();
+    const sm = new SessionManager();
+    const queue = createClipboardImageQueue(sm);
+    const vscodeModule = await import("vscode");
+    const createSpy = vi.spyOn(vscodeModule.window, "createWebviewPanel");
+    createPanelWithClipboardQueue(ctx, sm, queue);
+    const panel = createSpy.mock.results[0].value;
+    const postMessageSpy = vi.spyOn(panel.webview, "postMessage");
+
+    for (const handler of panel.__messageHandlers) {
+      handler({
+        type: "clipboardImageAdmission",
+        requestId: "exited-pane-request",
+        tabId: "missing-session",
+        operationKind: "webview-captured",
+      });
+    }
+
+    expect(postMessageSpy).toHaveBeenCalledWith({
+      type: "clipboardImageAdmissionResult",
+      status: "rejected",
+      requestId: "exited-pane-request",
+      tabId: "missing-session",
+      operationKind: "webview-captured",
+    });
+    expect(queue.size).toBe(0);
+    sm.dispose();
+  });
+
   it("routes preview and OS-paste operations through the shared queue", async () => {
     const ctx = createMockContext();
     const sm = new SessionManager();

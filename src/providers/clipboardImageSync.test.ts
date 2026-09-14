@@ -11,19 +11,19 @@ import {
 const mocks = vi.hoisted(() => ({
   execFile: vi.fn(),
   spawn: vi.fn(),
-  stat: vi.fn(),
   readFile: vi.fn(),
+  readFileBytesBounded: vi.fn(),
   mkdtemp: vi.fn(),
   writeFile: vi.fn(),
   rm: vi.fn(),
 }));
 
 vi.mock("node:child_process", () => ({ execFile: mocks.execFile, spawn: mocks.spawn }));
+vi.mock("./readBytesBounded", () => ({ readFileBytesBounded: mocks.readFileBytesBounded }));
 vi.mock("node:fs/promises", () => ({
   mkdtemp: mocks.mkdtemp,
   writeFile: mocks.writeFile,
   readFile: mocks.readFile,
-  stat: mocks.stat,
   rm: mocks.rm,
 }));
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   mocks.writeFile.mockResolvedValue(undefined);
   mocks.rm.mockResolvedValue(undefined);
   mocks.readFile.mockResolvedValue(Buffer.alloc(0));
-  mocks.stat.mockResolvedValue({ isFile: () => true, size: 0 });
+  mocks.readFileBytesBounded.mockResolvedValue(new Uint8Array());
   mocks.execFile.mockImplementation((...args: unknown[]) => {
     (args[args.length - 1] as (e: unknown, r: unknown) => void)(null, { stdout: "", stderr: "" });
   });
@@ -289,13 +289,33 @@ describe("readImageFromOsClipboard", () => {
         cb(new Error("must not coerce to PNGf when a file-URL is present"), null);
       }
     });
-    mocks.stat.mockResolvedValue({ isFile: () => true, size: png.length });
-    mocks.readFile.mockResolvedValue(png);
+    mocks.readFileBytesBounded.mockResolvedValue(png);
 
     const result = await readImageFromOsClipboard();
 
     expect(result).toEqual({ mimeType: "image/png", data: png.toString("base64") });
-    expect(mocks.readFile).toHaveBeenCalledWith(filePath);
+    expect(mocks.readFileBytesBounded).toHaveBeenCalledWith(filePath, MAX_PASTE_IMAGE_BYTES + 1);
+  });
+
+  it("releases a stalled Finder file read when the queue aborts", async () => {
+    setPlatform("darwin");
+    const filePath = "/Volumes/stalled/Screenshot.png";
+    mocks.execFile.mockImplementation((...args: unknown[]) => {
+      const argv = args[1] as string[];
+      const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
+      cb(argv.includes(FURL_QUERY) ? null : new Error("unexpected PNGf fallback"), {
+        stdout: argv.includes(FURL_QUERY) ? `${filePath}\n` : "",
+        stderr: "",
+      });
+    });
+    mocks.readFileBytesBounded.mockReturnValue(new Promise<Uint8Array>(() => {}));
+    const abort = new AbortController();
+    const read = readImageFromOsClipboard(abort.signal);
+    await vi.waitFor(() => expect(mocks.readFileBytesBounded).toHaveBeenCalledOnce());
+
+    abort.abort();
+
+    await expect(read).resolves.toBeNull();
   });
 
   it("returns null for a non-image file rather than falling back to its icon", async () => {
@@ -311,7 +331,7 @@ describe("readImageFromOsClipboard", () => {
     });
 
     expect(await readImageFromOsClipboard()).toBeNull();
-    expect(mocks.stat).not.toHaveBeenCalled();
+    expect(mocks.readFileBytesBounded).not.toHaveBeenCalled();
   });
 
   it("falls back to «class PNGf» for bitmap clipboard content (no file-URL)", async () => {

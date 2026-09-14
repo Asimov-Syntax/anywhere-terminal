@@ -22,8 +22,8 @@ import type * as vscode from "vscode";
  * detect "file exceeds cap" by passing `maxBytes = HARD_LIMIT + 1` and
  * comparing `result.byteLength > HARD_LIMIT`.
  */
-export async function readBytesBounded(uri: vscode.Uri, maxBytes: number): Promise<Uint8Array> {
-  const handle = await nodeFs.open(uri.fsPath, "r");
+export async function readFileBytesBounded(filePath: string, maxBytes: number): Promise<Uint8Array> {
+  const handle = await nodeFs.open(filePath, "r");
   try {
     const buf = Buffer.alloc(maxBytes);
     const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
@@ -39,4 +39,8 @@ export async function readBytesBounded(uri: vscode.Uri, maxBytes: number): Promi
       // throwing here would mask the actual read result.
     }
   }
+}
+
+export function readBytesBounded(uri: vscode.Uri, maxBytes: number): Promise<Uint8Array> {
+  return readFileBytesBounded(uri.fsPath, maxBytes);
 }

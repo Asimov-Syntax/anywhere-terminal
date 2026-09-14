@@ -184,6 +184,31 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
     sm.dispose();
   });
 
+  it("returns rejected admission when the target has no live terminal authority", () => {
+    const sm = new SessionManager();
+    const queue = createClipboardImageQueue(sm);
+    const provider = createProviderWithClipboardQueue(sm, queue);
+    const { webviewView, messageHandlers, postMessageSpy } = createMockWebviewView();
+    provider.resolveWebviewView(webviewView, {} as vscode.WebviewViewResolveContext, {} as vscode.CancellationToken);
+
+    messageHandlers[0]?.({
+      type: "clipboardImageAdmission",
+      requestId: "exited-pane-request",
+      tabId: "missing-session",
+      operationKind: "webview-captured",
+    });
+
+    expect(postMessageSpy).toHaveBeenCalledWith({
+      type: "clipboardImageAdmissionResult",
+      status: "rejected",
+      requestId: "exited-pane-request",
+      tabId: "missing-session",
+      operationKind: "webview-captured",
+    });
+    expect(queue.size).toBe(0);
+    sm.dispose();
+  });
+
   it("routes admission, preparation, result, and settlement through the shared queue", async () => {
     const sm = new SessionManager();
     const queue = createClipboardImageQueue(sm);

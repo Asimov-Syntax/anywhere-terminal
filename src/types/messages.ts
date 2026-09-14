@@ -581,7 +581,7 @@ export type ClipboardImageAdmissionResultMessage =
     }
   | {
       type: "clipboardImageAdmissionResult";
-      status: "busy";
+      status: "busy" | "rejected";
       requestId: string;
       tabId: string;
       operationKind: ClipboardImageOperationKind;
@@ -594,6 +594,8 @@ export interface ClipboardImageGrantMessage {
   hostLeaseId: ClipboardImageHostLeaseId;
   tabId: string;
   operationKind: ClipboardImageOperationKind;
+  /** Host-clock deadline for every effect authorized by this grant. */
+  expiresAt: number;
 }
 
 /** The only webview-selected outcomes; terminal bytes never travel in settlement. */

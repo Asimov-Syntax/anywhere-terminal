@@ -895,7 +895,6 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
 
         case "clipboardImageAdmission":
           if (
-            this.clipboardImageQueue &&
             typeof message.requestId === "string" &&
             message.requestId.length > 0 &&
             typeof message.tabId === "string" &&
@@ -905,16 +904,24 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
             const origin = webviewView.webview;
             const viewId = this.getViewId();
             const terminalAuthority = this.sessionManager.captureTerminalInputAuthority(message.tabId, viewId, origin);
-            if (terminalAuthority) {
-              this.clipboardImageQueue.admit({
+            if (!this.clipboardImageQueue || !terminalAuthority) {
+              this.safePostMessage(origin, {
+                type: "clipboardImageAdmissionResult",
+                status: "rejected",
                 requestId: message.requestId,
-                terminalId: message.tabId,
+                tabId: message.tabId,
                 operationKind: message.operationKind,
-                origin,
-                viewId,
-                terminalAuthority,
               });
+              break;
             }
+            this.clipboardImageQueue.admit({
+              requestId: message.requestId,
+              terminalId: message.tabId,
+              operationKind: message.operationKind,
+              origin,
+              viewId,
+              terminalAuthority,
+            });
           }
           break;
 

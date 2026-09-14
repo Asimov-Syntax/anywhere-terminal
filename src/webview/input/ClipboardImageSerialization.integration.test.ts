@@ -5,7 +5,13 @@ import type * as vscode from "vscode";
 import { __resetAll, __setAppRoot, __setWorkspaceFolders } from "../../test/__mocks__/vscode";
 import { mockExtensionContext } from "../../test/providerTestUtils";
 import { mockPtySessions } from "../../test/sessionMocks";
-import type { ExtensionToWebViewMessage, LeasedClipboardImageResultMessage } from "../../types/messages";
+import type {
+  ClipboardImageAdmissionResultMessage,
+  ClipboardImageGrantMessage,
+  ClipboardImageSettlementMessage,
+  ExtensionToWebViewMessage,
+  LeasedClipboardImageResultMessage,
+} from "../../types/messages";
 
 vi.mock("../../pty/PtyManager", async () => (await import("../../test/sessionMocks")).ptyManagerMock());
 vi.mock("../../pty/PtySession", async () => (await import("../../test/sessionMocks")).ptySessionMock());
@@ -28,7 +34,10 @@ const clipboardImageSyncMocks = vi.hoisted(() => ({
 
 vi.mock("../../providers/clipboardImageSync", () => clipboardImageSyncMocks);
 
-import { ClipboardImageOperationQueue } from "../../providers/ClipboardImageOperationQueue";
+import {
+  ClipboardImageOperationQueue,
+  type ClipboardImageOperationScheduler,
+} from "../../providers/ClipboardImageOperationQueue";
 import { TerminalEditorProvider } from "../../providers/TerminalEditorProvider";
 import { TerminalViewProvider } from "../../providers/TerminalViewProvider";
 import { SessionManager, type TerminalInputAuthority } from "../../session/SessionManager";
@@ -38,6 +47,33 @@ import { createClipboardImageResultHandler } from "./TerminalCaptureOwnership";
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
   let resolve!: (value: T) => void;
   return { promise: new Promise<T>((resolvePromise) => (resolve = resolvePromise)), resolve };
+}
+
+function manualScheduler(time: { now: number }): {
+  scheduler: ClipboardImageOperationScheduler;
+  fireDue(): void;
+} {
+  const timers: Array<{ callback: () => void; dueAt: number; cleared: boolean }> = [];
+  return {
+    scheduler: {
+      setTimeout(callback, delayMs) {
+        const timer = { callback, dueAt: time.now + delayMs, cleared: false };
+        timers.push(timer);
+        return timer;
+      },
+      clearTimeout(timer) {
+        (timer as { cleared: boolean }).cleared = true;
+      },
+    },
+    fireDue() {
+      for (const timer of timers) {
+        if (!timer.cleared && timer.dueAt <= time.now) {
+          timer.cleared = true;
+          timer.callback();
+        }
+      }
+    },
+  };
 }
 
 interface WebviewClient {
@@ -326,6 +362,86 @@ describe("clipboard-image serialization", () => {
 
     queue.dispose();
     sessionManager.dispose();
+  });
+
+  it("invalidates a delayed browser grant when the host lease expires first", async () => {
+    const time = { now: 0 };
+    const hostTimers = manualScheduler(time);
+    const clientTimers = manualScheduler(time);
+    const clientMessages: unknown[] = [];
+    const probe = deferred<void>();
+    const cache = vi.fn();
+    let heldGrant: ClipboardImageGrantMessage | undefined;
+    let queue!: ClipboardImageOperationQueue<{ postMessage(message: unknown): Promise<boolean> }, { current: boolean }>;
+    const origin = {
+      async postMessage(message: unknown): Promise<boolean> {
+        if ((message as { type?: string }).type === "clipboardImageAdmissionResult") {
+          coordinator.handleAdmissionResult(message as ClipboardImageAdmissionResultMessage);
+        } else if ((message as { type?: string }).type === "clipboardImageGrant") {
+          heldGrant = message as ClipboardImageGrantMessage;
+        }
+        return true;
+      },
+    };
+    const coordinator = new ClipboardImageRequestCoordinator({
+      clock: () => time.now,
+      scheduler: clientTimers.scheduler,
+      idFactory: () => "delayed-preview",
+    });
+    const send = (message: unknown): void => {
+      clientMessages.push(message);
+      if ((message as { type?: string }).type === "clipboardImageAdmission") {
+        queue.admit({
+          requestId: "delayed-preview",
+          terminalId: "pane-a",
+          operationKind: "os-clipboard-preview",
+          origin,
+          viewId: "view-a",
+          terminalAuthority: { current: true },
+        });
+      } else if ((message as { type?: string }).type === "clipboardImageSettlement") {
+        const settlement = message as ClipboardImageSettlementMessage;
+        queue.settle({
+          requestId: settlement.requestId,
+          hostLeaseId: settlement.hostLeaseId,
+          terminalId: settlement.tabId,
+          operationKind: settlement.operationKind,
+          disposition: settlement.disposition,
+          origin,
+          viewId: "view-a",
+        });
+      }
+    };
+    queue = new ClipboardImageOperationQueue({
+      clock: () => time.now,
+      scheduler: hostTimers.scheduler,
+      isTerminalAuthorityCurrent: (authority: { current: boolean }) => authority.current,
+      writeTerminalTrigger: () => true,
+    });
+    coordinator.request("os-clipboard-preview", "pane-a", send, async (grant) => {
+      await probe.promise;
+      if (grant.isCurrent()) {
+        cache();
+        grant.settle("complete");
+      }
+    });
+    await vi.waitFor(() => expect(heldGrant).toBeDefined());
+    expect(heldGrant?.expiresAt).toBe(15_000);
+
+    time.now = 1_000;
+    coordinator.handleGrant(heldGrant!);
+    time.now = 15_000;
+    hostTimers.fireDue();
+    expect(queue.size).toBe(0);
+
+    probe.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cache).not.toHaveBeenCalled();
+    expect(clientMessages).toContainEqual(
+      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
+    );
   });
 
   it("rejects foreign settlement and a replaced PTY before granting the successor", async () => {

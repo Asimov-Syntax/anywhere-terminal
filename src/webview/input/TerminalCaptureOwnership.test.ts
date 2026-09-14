@@ -126,7 +126,14 @@ function acceptAndGrant(
     tabId,
     operationKind,
   });
-  coordinator.handleGrant({ type: "clipboardImageGrant", requestId, hostLeaseId, tabId, operationKind });
+  coordinator.handleGrant({
+    type: "clipboardImageGrant",
+    requestId,
+    hostLeaseId,
+    tabId,
+    operationKind,
+    expiresAt: Date.now() + 15_000,
+  });
 }
 
 afterEach(() => {
@@ -302,6 +309,29 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
       hostLeaseId: "lease-request-1",
       tabId: "split-pane",
     });
+  });
+
+  it("cancels the keydown probe when Windows paste falls back to the host", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({ isWindows: true });
+    const fileTree = document.createElement("button");
+    document.body.append(fileTree);
+    const read = vi.fn(async () => []);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+
+    dispatchKey(fileTree, { key: "v", ctrlKey: true });
+    dispatchPaste(fileTree, { items: { length: 0 }, getData: () => "" } as unknown as DataTransfer);
+    await vi.advanceTimersByTimeAsync(150);
+
+    expect(harness.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      {
+        type: "clipboardImageAdmission",
+        requestId: "request-1",
+        tabId: "split-pane",
+        operationKind: "os-clipboard-paste",
+      },
+    ]);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("starts macOS Ctrl+V probing only after grant and falls back under the same lease", async () => {

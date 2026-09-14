@@ -202,6 +202,7 @@ describe("createMessageRouter", () => {
       hostLeaseId: "lease-1",
       tabId: "pane-1",
       operationKind: "os-clipboard-preview",
+      expiresAt: 15_000,
     };
     const result: ExtensionToWebViewMessage = {
       type: "clipboardImageResult",

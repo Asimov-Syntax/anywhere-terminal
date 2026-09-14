@@ -508,6 +508,20 @@ describe("ClipboardImageOperationQueue bounds and lifecycle", () => {
     expect(queue.snapshots().slice(1)).toHaveLength(CLIPBOARD_IMAGE_OPERATION_CAPACITY - 1);
   });
 
+  it("carries the host's absolute deadline in each grant", async () => {
+    const origin = makeOrigin("origin");
+    const time = makeScheduler();
+    const { admit } = makeHarness(origin, time);
+
+    admit();
+    await flush();
+
+    expect(origin.messages.find((message) => message.type === "clipboardImageGrant")).toMatchObject({
+      type: "clipboardImageGrant",
+      expiresAt: CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS,
+    });
+  });
+
   it("expires an unanswered admission at exactly 15,000 ms", () => {
     const time = makeScheduler();
     const origin = makeOrigin("origin-a", () => new Promise<boolean>(() => {}));
@@ -846,6 +860,7 @@ describe("ClipboardImageOperationQueue protocol messages", () => {
         hostLeaseId,
         tabId: "terminal-a",
         operationKind: "webview-captured",
+        expiresAt: expect.any(Number),
       },
       {
         type: "clipboardImageResult",

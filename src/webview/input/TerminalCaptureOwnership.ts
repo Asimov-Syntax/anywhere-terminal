@@ -371,6 +371,13 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       event.preventDefault();
       event.stopPropagation();
       imagePasteDeduper.markHandled();
+      pasteProbeGeneration += 1;
+      pasteProbeRequestId && options.clipboardImageRequests.abandon(pasteProbeRequestId);
+      pasteProbeRequestId = null;
+      if (pasteProbeTimer !== undefined) {
+        clearTimeout(pasteProbeTimer);
+        pasteProbeTimer = undefined;
+      }
       options.clipboardImageRequests.request("os-clipboard-paste", targetId, options.postMessage, (grant) => {
         grant.postPreparation({ type: "pasteOsClipboardImage" });
       });

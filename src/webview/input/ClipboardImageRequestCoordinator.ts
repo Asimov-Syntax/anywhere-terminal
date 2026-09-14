@@ -170,7 +170,7 @@ export class ClipboardImageRequestCoordinator {
     ) {
       return;
     }
-    if (message.status === "busy") {
+    if (message.status !== "accepted") {
       this.clear(entry);
       return;
     }
@@ -194,12 +194,19 @@ export class ClipboardImageRequestCoordinator {
       entry.hostLeaseId !== message.hostLeaseId ||
       entry.terminalId !== message.tabId ||
       entry.operationKind !== message.operationKind ||
+      typeof message.expiresAt !== "number" ||
+      !Number.isFinite(message.expiresAt) ||
       this.expireIfDue(entry)
     ) {
       return;
     }
+    if (message.expiresAt <= this.clock()) {
+      this.notifyAbandoned(entry);
+      this.postSettlement(entry, "drop");
+      return;
+    }
 
-    this.transition(entry, "granted");
+    this.transition(entry, "granted", message.expiresAt);
     const context = this.grantContext(entry);
     try {
       Promise.resolve(entry.onGrant(context)).catch(() => context.settle("drop"));
@@ -369,33 +376,37 @@ export class ClipboardImageRequestCoordinator {
     return true;
   }
 
-  private transition(entry: PendingClipboardImageRequest, state: ClipboardImageClientState): void {
+  private transition(entry: PendingClipboardImageRequest, state: ClipboardImageClientState, expiresAt?: number): void {
     entry.state = state;
-    this.armDeadline(entry);
+    this.armDeadline(entry, expiresAt);
   }
 
-  private armDeadline(entry: PendingClipboardImageRequest): void {
+  private armDeadline(entry: PendingClipboardImageRequest, hostExpiresAt?: number): void {
     if (entry.timer !== undefined) {
       this.scheduler.clearTimeout(entry.timer);
     }
-    entry.expiresAt = this.clock() + CLIPBOARD_IMAGE_REQUEST_TTL_MS;
+    const now = this.clock();
+    entry.expiresAt = hostExpiresAt ?? now + CLIPBOARD_IMAGE_REQUEST_TTL_MS;
     const token = entry.token;
     const expiresAt = entry.expiresAt;
-    entry.timer = this.scheduler.setTimeout(() => {
-      const current = this.pending.get(entry.requestId);
-      if (current?.token !== token || current.expiresAt !== expiresAt) {
-        return;
-      }
-      this.notifyAbandoned(current);
-      if (
-        current.hostLeaseId &&
-        (current.state === "admitted" || current.state === "granted" || current.state === "result-received")
-      ) {
-        this.postSettlement(current, "drop");
-      } else {
-        this.clear(current);
-      }
-    }, CLIPBOARD_IMAGE_REQUEST_TTL_MS);
+    entry.timer = this.scheduler.setTimeout(
+      () => {
+        const current = this.pending.get(entry.requestId);
+        if (current?.token !== token || current.expiresAt !== expiresAt) {
+          return;
+        }
+        this.notifyAbandoned(current);
+        if (
+          current.hostLeaseId &&
+          (current.state === "admitted" || current.state === "granted" || current.state === "result-received")
+        ) {
+          this.postSettlement(current, "drop");
+        } else {
+          this.clear(current);
+        }
+      },
+      Math.max(0, expiresAt - now),
+    );
   }
 
   private expireIfDue(entry: PendingClipboardImageRequest): boolean {

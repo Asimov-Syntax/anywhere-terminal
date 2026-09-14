@@ -119,7 +119,7 @@
 
 ## 6. Close review round 1
 
-- [ ] 6_1 Close round-1 findings
+- [x] 6_1 Close round-1 findings — verified: pnpm run check-types && pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts src/providers/clipboardImageSync.test.ts src/providers/readBytesBounded.test.ts src/providers/TerminalViewProvider.test.ts src/providers/TerminalEditorProvider.test.ts src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/TerminalCaptureOwnership.test.ts src/webview/input/ClipboardImageCommit.integration.test.ts src/webview/input/ClipboardImageSerialization.integration.test.ts src/webview/messaging/MessageRouter.test.ts exit 0
   - **Deps**: 5_1
   - **Refs**: .reviews/round-1.md#{F001,F002,F003,F005}; design.md D2, design.md D4, design.md D5, design.md D6; design.md OBL-1, design.md OBL-3, design.md OBL-4, design.md OBL-6
   - **Boundary**: No new clipboard flow, capacity change, strict physical modal veto, generic input serialization, or provider API migration; F004 remains audit backlog because all shipped routes already pass the singleton.

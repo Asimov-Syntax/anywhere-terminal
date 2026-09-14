@@ -338,12 +338,18 @@ export class ClipboardImageOperationQueue<
     }
 
     this.transition(entry, "granted");
+    const expiresAt = entry.expiresAt;
+    if (expiresAt === undefined) {
+      this.finish(entry, "preparation-failed");
+      return;
+    }
     this.deliver(entry, "granted", {
       type: "clipboardImageGrant",
       requestId: entry.requestId,
       hostLeaseId: entry.hostLeaseId,
       tabId: entry.terminalId,
       operationKind: entry.operationKind,
+      expiresAt,
     });
   }
 

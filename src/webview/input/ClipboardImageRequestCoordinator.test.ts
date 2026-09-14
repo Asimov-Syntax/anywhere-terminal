@@ -45,6 +45,7 @@ function acceptAndGrant(
   tabId: string,
   operationKind: "webview-captured" | "os-clipboard-preview" | "os-clipboard-paste",
   hostLeaseId = `lease-${requestId}`,
+  expiresAt = CLIPBOARD_IMAGE_REQUEST_TTL_MS,
 ): void {
   coordinator.handleAdmissionResult({
     type: "clipboardImageAdmissionResult",
@@ -60,6 +61,7 @@ function acceptAndGrant(
     hostLeaseId,
     tabId,
     operationKind,
+    expiresAt,
   });
 }
 
@@ -96,6 +98,54 @@ describe("ClipboardImageRequestCoordinator", () => {
     expect(pending(coordinator).get("captured")?.state).toBe("preparing");
   });
 
+  it("invalidates delayed browser work at the host's grant deadline", async () => {
+    const { coordinator, scheduler, setNow } = setup(["preview"]);
+    const postMessage = vi.fn();
+    let resolveProbe!: () => void;
+    const probe = new Promise<void>((resolve) => {
+      resolveProbe = resolve;
+    });
+    const cache = vi.fn();
+    coordinator.request("os-clipboard-preview", "tab-1", postMessage, async (grant) => {
+      await probe;
+      if (grant.isCurrent()) {
+        cache();
+      }
+    });
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "preview",
+      hostLeaseId: "host-lease",
+      tabId: "tab-1",
+      operationKind: "os-clipboard-preview",
+    });
+    setNow(1_000);
+    coordinator.handleGrant({
+      type: "clipboardImageGrant",
+      requestId: "preview",
+      hostLeaseId: "host-lease",
+      tabId: "tab-1",
+      operationKind: "os-clipboard-preview",
+      expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
+    });
+
+    setNow(CLIPBOARD_IMAGE_REQUEST_TTL_MS);
+    [...scheduler.timers]
+      .reverse()
+      .find((timer) => !timer.cleared)
+      ?.callback();
+    resolveProbe();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cache).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "clipboardImageSettlement", hostLeaseId: "host-lease", disposition: "drop" }),
+    );
+    expect(pending(coordinator)).toHaveLength(0);
+  });
+
   it("permits only one provisional unencoded item per webview", () => {
     const { coordinator } = setup(["one", "two", "three"]);
     const postMessage = vi.fn();
@@ -113,6 +163,23 @@ describe("ClipboardImageRequestCoordinator", () => {
     });
     expect(coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn())).toBe("two");
     expect([...pending(coordinator).values()].map((entry) => entry.state)).toEqual(["admitted", "provisional"]);
+  });
+
+  it("clears rejected admission so another pane can request immediately", () => {
+    const { coordinator } = setup(["rejected", "next"]);
+    const postMessage = vi.fn();
+    coordinator.request("webview-captured", "exited-pane", postMessage, vi.fn());
+
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "rejected",
+      requestId: "rejected",
+      tabId: "exited-pane",
+      operationKind: "webview-captured",
+    });
+
+    expect(pending(coordinator)).toHaveLength(0);
+    expect(coordinator.request("os-clipboard-preview", "live-pane", postMessage, vi.fn())).toBe("next");
   });
 
   it("clears busy admission and ignores mismatched admission or grant identities", () => {
@@ -135,6 +202,7 @@ describe("ClipboardImageRequestCoordinator", () => {
       hostLeaseId: "wrong",
       tabId: "tab-1",
       operationKind: "os-clipboard-paste",
+      expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
     });
     expect(onGrant).not.toHaveBeenCalled();
     expect(pending(coordinator).get("request")?.state).toBe("provisional");
@@ -317,6 +385,7 @@ describe("ClipboardImageRequestCoordinator", () => {
       hostLeaseId: "lease-one",
       tabId: "tab-1",
       operationKind: "webview-captured",
+      expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
     });
 
     coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn(), replacementAbandoned);
