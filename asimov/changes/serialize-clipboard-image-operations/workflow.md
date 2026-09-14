@@ -32,7 +32,7 @@
 Blueprint: none
 Lane: full (standard) — activation-scoped shared-resource state machine spans webview, both provider families, session authority and extension assembly | flags: cross-boundary, security-privacy, re-review
 Admission: new-owner — activation-scoped clipboard-image operation lease and authenticated settlement queue
-Planned at: 71318e63
+Planned at: 54804263
 
 Parent: `correlate-clipboard-image-commit` cycle 1 round 1 F001/F003; its review cannot approve or archive until this successor reviews to APPROVE and archives.
 Grandparent: `guard-terminal-capture-input` cycle 1 round 1 F002 remains blocked behind the parent.
