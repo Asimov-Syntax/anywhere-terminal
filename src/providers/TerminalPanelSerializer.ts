@@ -11,9 +11,10 @@
 import * as crypto from "node:crypto";
 import type * as vscode from "vscode";
 import type { PaneEvidenceStore } from "../session/PaneEvidenceStore";
-import type { SessionManager } from "../session/SessionManager";
+import type { SessionManager, TerminalInputAuthority } from "../session/SessionManager";
 import type { ResolvedPathMemo } from "../utils/resolvedPathMemo";
 import type { VaultService } from "../vault/VaultService";
+import type { ClipboardImageOperationQueue } from "./ClipboardImageOperationQueue";
 import type { WatcherPool } from "./fsWatcherPool";
 import type { GitDecorationProvider } from "./gitDecorationProvider";
 import { TerminalEditorProvider } from "./TerminalEditorProvider";
@@ -38,6 +39,10 @@ export class TerminalPanelSerializer implements vscode.WebviewPanelSerializer<{ 
     /** Threaded through for the same reason `worktreeHost` is — a revived panel
      *  never passes through `createPanel` (round-2 B1). */
     private readonly pathMemo: ResolvedPathMemo | null = null,
+    private readonly clipboardImageQueue: ClipboardImageOperationQueue<
+      vscode.Webview,
+      TerminalInputAuthority
+    > | null = null,
   ) {}
 
   async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: { panelId?: string } | null): Promise<void> {
@@ -92,6 +97,7 @@ export class TerminalPanelSerializer implements vscode.WebviewPanelSerializer<{ 
       this.paneEvidence,
       this.vaultService,
       this.pathMemo,
+      this.clipboardImageQueue,
     );
   }
 }

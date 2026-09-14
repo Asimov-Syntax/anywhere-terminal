@@ -22,6 +22,7 @@ import { ReportedSessions } from "./agentHooks/reportedSessions";
 import { CLOSE_COMMAND_IDS, createCloseCommands } from "./commands/closeCommands";
 import { exportBuffer, exportCommand, exportLastCommand, NO_FOCUS_TOAST } from "./commands/exportCommands";
 import { CursorHookInstaller } from "./cursor/CursorHookInstaller";
+import { ClipboardImageOperationQueue } from "./providers/ClipboardImageOperationQueue";
 import { createWatcherPool } from "./providers/fsWatcherPool";
 import { createGitDecorationProvider } from "./providers/gitDecorationProvider";
 import { resolveRenameTargetTabId } from "./providers/resolveRenameTarget";
@@ -38,7 +39,7 @@ import {
 import { loadNodePty } from "./pty/PtyManager";
 import type { MessageSender } from "./session/OutputBuffer";
 import { createPaneEvidenceStore } from "./session/PaneEvidenceStore";
-import { SessionManager } from "./session/SessionManager";
+import { SessionManager, type TerminalInputAuthority } from "./session/SessionManager";
 import { SessionStorage } from "./session/SessionStorage";
 import {
   affectsSessionRestoreEnabled,
@@ -468,6 +469,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     shellIntegrationContext,
     paneEvidence,
   });
+  const clipboardImageQueue = new ClipboardImageOperationQueue<vscode.Webview, TerminalInputAuthority>({
+    isTerminalAuthorityCurrent: (authority) => sessionManager.isTerminalInputAuthorityCurrent(authority),
+    writeTerminalTrigger: (authority, trigger) => sessionManager.writeWithTerminalInputAuthority(authority, trigger),
+  });
+  context.subscriptions.push(clipboardImageQueue);
 
   // Hydrate restore state BEFORE registering any view provider so the
   // sidebar/panel/editor onReady branches see populated pending snapshots.
@@ -1643,6 +1649,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     worktreeHost,
     paneEvidence,
     pathMemo,
+    clipboardImageQueue,
   );
 
   context.subscriptions.push(
@@ -1664,6 +1671,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     worktreeHost,
     paneEvidence,
     pathMemo,
+    clipboardImageQueue,
   );
 
   context.subscriptions.push(
@@ -1684,6 +1692,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         paneEvidence,
         vaultService,
         pathMemo,
+        clipboardImageQueue,
       );
       context.subscriptions.push(panelDisposable);
     }),
@@ -1721,6 +1730,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           paneEvidence,
           vaultService,
           pathMemo,
+          clipboardImageQueue,
         );
         if (reopened) {
           context.subscriptions.push(reopened);
@@ -1748,6 +1758,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         paneEvidence,
         vaultService,
         pathMemo,
+        clipboardImageQueue,
       ),
     ),
   );

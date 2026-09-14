@@ -49,7 +49,7 @@
     - Verify: command pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts src/providers/TerminalViewProvider.test.ts src/providers/TerminalEditorProvider.test.ts
   - **Plan**: `src/providers/ClipboardImageOperationQueue.ts`, `src/providers/TerminalViewProvider.ts`, `src/providers/TerminalViewProvider.test.ts`, `src/providers/TerminalEditorProvider.ts`, `src/providers/TerminalEditorProvider.test.ts` capture concrete origin and provider view identity, obtain host terminal authority at admission, revalidate before preparation, result delivery, and settlement, cancel on concrete WebviewView disposal, WebviewPanel disposal, and origin replacement or rebind, then reject foreign terminal and stale-incarnation messages.
 
-- [ ] 2_2 Thread one queue through every activation construction route
+- [x] 2_2 Thread one queue through every activation construction route — verified: pnpm exec vitest run src/providers/TerminalEditorProvider.test.ts src/providers/TerminalPanelSerializer.test.ts src/extension.clipboardQueueAssembly.test.ts exit 0
   - **Deps**: 2_1
   - **Refs**: specs/input-handler/spec.md#clipboard-image-operation-serialization; design.md D1; design.md OBL-9
   - **Boundary**: No queue algorithm, provider message behavior, unrelated activation dependency, or cross-process locking.
