@@ -14,7 +14,7 @@
       "windows": [
         {
           "from": 1789367947124,
-          "to": null
+          "to": 1789385875796
         }
       ],
       "phases": [
@@ -25,22 +25,26 @@
         {
           "phase": "build",
           "from": 1789371399335
+        },
+        {
+          "phase": "plan",
+          "from": 1789384808065
         }
       ],
       "firstAt": 1789367947124,
-      "lastAt": 1789384171469,
+      "lastAt": 1789385703435,
       "buckets": [
         {
           "runtime": "claude",
           "phase": "plan",
           "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 16,
-          "inputTokens": 26351,
-          "outputTokens": 18799,
-          "reasoningTokens": 10463,
+          "messages": 70,
+          "inputTokens": 97891,
+          "outputTokens": 43805,
+          "reasoningTokens": 19226,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 2038528,
+          "cacheReadTokens": 11900800,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -113,6 +117,168 @@
           "reasoningTokens": 11336,
           "cacheWriteTokens": 0,
           "cacheReadTokens": 4995584,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "build",
+          "agent": "main",
+          "model": "gpt-5.6-sol",
+          "messages": 82,
+          "inputTokens": 459402,
+          "outputTokens": 23343,
+          "reasoningTokens": 10011,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 17490560,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "build",
+          "agent": "asm-review-master",
+          "model": "gpt-5.6-sol",
+          "messages": 1,
+          "inputTokens": 27783,
+          "outputTokens": 301,
+          "reasoningTokens": 106,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 0,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-master",
+          "model": "gpt-5.6-sol",
+          "messages": 16,
+          "inputTokens": 73070,
+          "outputTokens": 21520,
+          "reasoningTokens": 15701,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 3021184,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-performance",
+          "model": "gpt-5.6-luna",
+          "messages": 15,
+          "inputTokens": 111884,
+          "outputTokens": 8661,
+          "reasoningTokens": 4242,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 1088512,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-contracts",
+          "model": "claude-sonnet-5",
+          "messages": 18,
+          "inputTokens": 36,
+          "outputTokens": 7594,
+          "reasoningTokens": 3953,
+          "cacheWriteTokens": 146566,
+          "cacheReadTokens": 1901013,
+          "extra": {
+            "cacheWrite5mTokens": 146566,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-data-security",
+          "model": "gpt-5.6-luna",
+          "messages": 23,
+          "inputTokens": 78421,
+          "outputTokens": 5743,
+          "reasoningTokens": 3550,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 1301504,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-frontend",
+          "model": "gpt-5.6-sol",
+          "messages": 10,
+          "inputTokens": 108373,
+          "outputTokens": 8319,
+          "reasoningTokens": 5021,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 889728,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-reuse",
+          "model": "gpt-5.6-luna",
+          "messages": 15,
+          "inputTokens": 53810,
+          "outputTokens": 4475,
+          "reasoningTokens": 2214,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 794112,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-logic",
+          "model": "gpt-5.6-terra",
+          "messages": 5,
+          "inputTokens": 48243,
+          "outputTokens": 6567,
+          "reasoningTokens": 3864,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 508416,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
