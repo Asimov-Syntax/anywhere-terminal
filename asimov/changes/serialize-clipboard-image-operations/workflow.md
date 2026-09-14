@@ -1,0 +1,50 @@
+# Workflow State: serialize-clipboard-image-operations
+
+> State file, not a procedure — stages live in the asimov-plan/build/archive skills.
+> Source of truth: gates → this file · task completion → `tasks.md`
+> States: `[ ]` pending · `[x]` done · `[-]` skipped/N/A · `[!]` failed non-blocking
+
+## Plan
+
+- [x] Gate 1: direction approved — user selected one queue for captured write, Windows read plus trigger, and preview read; host grant queue capacity 16, metadata only, drop newest
+- [x] `asm change validate` passes
+- [x] Gate 2: plan approved — continued under the user's prior Approve & build and current instruction to finish without more questions
+
+## Implement
+
+- [ ] All tasks done (`tasks.md`)
+- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [ ] Gate: implementation approved
+- [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
+
+## Archive
+
+- [ ] Apply deltas: `bun run asm change apply`
+- [ ] Archive change: `bun run asm change archive`
+
+> Commit everything after archive. No box: `archive` ticks its own before the commit exists, and a tick is evidence — git history is the record here.
+
+## Notes
+
+<!-- Blueprint source, lane, and the SHA the plan is written against below. Optional: one-line orphan decisions only — scope boundaries, deviations, rejected alternatives with no home elsewhere. -->
+
+Blueprint: none
+Lane: full (standard) — activation-scoped shared-resource state machine spans webview, both provider families, session authority and extension assembly | flags: cross-boundary, security-privacy, re-review
+Admission: new-owner — activation-scoped clipboard-image operation lease and authenticated settlement queue
+Planned at: 71318e63
+
+Parent: `correlate-clipboard-image-commit` cycle 1 round 1 F001/F003; its review cannot approve or archive until this successor reviews to APPROVE and archives.
+Grandparent: `guard-terminal-capture-input` cycle 1 round 1 F002 remains blocked behind the parent.
+Review handback: user retained the linearized modal guarantee and selected FIFO serialization across captured-image write, Windows read plus trigger, and preview read; exact admission is host metadata capacity 16, grant before payload, drop newest.
+Protocol identity: every admitted request receives a fresh host lease id; reusing one webview request id cannot let an old prepare, settlement, timer, or delivery callback act on its replacement.
+Oracle round 1 triage: B1 modified — recovered option description names the three image flows, so non-image clipboard paths are an explicit residual rather than an unapproved scope expansion. B2 scope expansion rejected after independent input-order analysis — deferring native Ctrl+V would reorder later generic PTY input unless this change added a second bounded input barrier; D6 preserves current native delivery and queues preview work only. B3 accepted — terminal authority binds view, webview and PTY incarnation. B4 modified — recovered queue choice explicitly says the host retains 16 metadata entries, so D4 adds one provisional unencoded item per webview and makes no activation-wide byte claim. W1 and W2 are owned by D3 and tasks 1_1, 1_4, 3_2 and 4_1.
+Oracle disposition correction: the first attack refuted OBL-1, OBL-2, OBL-3, OBL-5 and left OBL-4, OBL-6, OBL-7, OBL-8 unresolved against the prior draft. The second attack supported every row except OBL-4: Wayland `wl-copy` had no timeout, so logical expiry could either overlap a later writer or stall forever. D4 and task 1_3 now require process abort plus child-close join before successor grant; fresh dispositions require targeted re-attack.
+Real-dependency: task 4_1 — a deterministic two-image, divergent-pane production-boundary witness reproduces review F001, proves host settlement writes each retained trigger before successor grant, and rejects stale-PTY plus kill-before-close schedules.
+Pattern admission: `createKeyedSerialQueue` proves rejection-safe sequencing but cannot authenticate origin or terminal incarnation, cap admission, own state deadlines, cancel queued identities, or retain a lease beyond Promise completion; use a dedicated FIFO state owner with explicit transitions.
+Construction owner: one queue in `extension.ts`, disposed with activation and threaded through sidebar, panel, cold editor, reopen, revive and serializer routes.
+Capacity boundary: 16 is the activation host's admitted metadata count. Browser input exists before asynchronous admission, so each webview may hold one provisional unencoded item; distributed pre-admission bytes are not claimed as globally capped.
+Native behavior: macOS Ctrl+V keeps immediate xterm-native `\x16`; only its extension-invoked browser probe and host preview read wait for grant and settle without a second trigger.
+Residuals: a read-only browser Clipboard API Promise may finish after logical expiry but its stale lease has no effect; immediate macOS Ctrl+V may consume clipboard state from an in-flight image operation; non-image clipboard operations in this extension, other VS Code windows, other extensions and external applications may mutate the OS clipboard; browser paste-event snapshots occur before host admission; a modal may open after a valid settlement post; PTY trigger write is the linearization point because the child CLI provides no clipboard-consumed acknowledgement. A canceled clipboard child keeps the lease until `close`; an OS process that cannot be killed may stall the queue rather than overlap a successor.
+Final plan attack: APPROVE — OBL-1 through OBL-9 supported; targeted re-check accepted child-close join, grant-before-browser-probe, immediate native Ctrl+V residual, and concrete disposal seams.
+Delivery order: build and independently review this successor to APPROVE, archive it, then return its evidence to `correlate-clipboard-image-commit` review continuation.

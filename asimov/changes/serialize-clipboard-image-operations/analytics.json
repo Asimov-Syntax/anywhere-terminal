@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "target": {
+    "kind": "change",
+    "id": "serialize-clipboard-image-operations"
+  },
+  "sessions": [
+    {
+      "sessionId": "28a97568-4819-463c-ba1d-bfd8d6b79abd",
+      "runtime": "claude",
+      "author": "huybuidac@gmail.com",
+      "attachedAt": 1789385875796,
+      "accounting": 2,
+      "windows": [
+        {
+          "from": 1789385875796,
+          "to": null
+        }
+      ],
+      "phases": [
+        {
+          "phase": "plan",
+          "from": 1789385875796
+        }
+      ],
+      "firstAt": 1789385875796,
+      "lastAt": 1789390717232,
+      "buckets": [
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-oracle",
+          "model": "gpt-5.6-sol",
+          "messages": 17,
+          "inputTokens": 562011,
+          "outputTokens": 64849,
+          "reasoningTokens": 54375,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 2909568,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-finder",
+          "model": "gpt-5.6-terra",
+          "messages": 54,
+          "inputTokens": 422146,
+          "outputTokens": 35581,
+          "reasoningTokens": 7386,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 2614784,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "main",
+          "model": "gpt-5.6-sol",
+          "messages": 94,
+          "inputTokens": 387054,
+          "outputTokens": 113123,
+          "reasoningTokens": 69283,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 18041984,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        }
+      ]
+    }
+  ]
+}
