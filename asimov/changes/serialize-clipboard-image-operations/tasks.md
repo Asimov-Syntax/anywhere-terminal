@@ -40,7 +40,7 @@
 
 ## 2. Route every provider through the activation owner
 
-- [ ] 2_1 Route both provider families through queue and terminal authority
+- [x] 2_1 Route both provider families through queue and terminal authority — verified: pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts src/providers/TerminalViewProvider.test.ts src/providers/TerminalEditorProvider.test.ts exit 0
   - **Deps**: 1_4
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-operation-serialization, clipboard-image-settlement-ownership, clipboard-image-commit-association}; design.md D1, design.md D2, design.md D3, design.md D5; design.md OBL-1, design.md OBL-3, design.md OBL-5
   - **Boundary**: No extension construction, webview grant client, modal policy, generic input route, or provider-wide dispatcher consolidation.

@@ -11,6 +11,10 @@ import type {
 export const CLIPBOARD_IMAGE_OPERATION_CAPACITY = 16;
 export const CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS = 15_000;
 
+export function isClipboardImageOperationKind(value: unknown): value is ClipboardImageOperationKind {
+  return value === "webview-captured" || value === "os-clipboard-preview" || value === "os-clipboard-paste";
+}
+
 type Timer = unknown;
 
 export interface ClipboardImageOperationScheduler {

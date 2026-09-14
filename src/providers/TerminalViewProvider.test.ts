@@ -30,7 +30,7 @@ vi.mock("./clipboardImageSync", () => clipboardImageSyncMocks);
 
 import type * as vscode from "vscode";
 import { createPaneEvidenceStore } from "../session/PaneEvidenceStore";
-import { SessionManager } from "../session/SessionManager";
+import { SessionManager, type TerminalInputAuthority } from "../session/SessionManager";
 import {
   commands as vscodeMockCommands,
   env as vscodeMockEnv,
@@ -39,6 +39,7 @@ import {
 import { VaultLaunchError } from "../vault/LaunchBuilder";
 import type { VaultLauncher } from "../vault/VaultLauncher";
 import type { VaultService } from "../vault/VaultService";
+import { ClipboardImageOperationQueue } from "./ClipboardImageOperationQueue";
 import { FileTreeHost } from "./fileTreeHost";
 import { openFileLink } from "./openFileLink";
 import { previewFileLink } from "./previewFileLink";
@@ -111,6 +112,30 @@ function createMockWebviewView(): {
   };
 
   return { webviewView, messageHandlers, disposeHandlers, visibilityHandlers, postMessageSpy, setVisible };
+}
+
+function createClipboardImageQueue(sm: SessionManager) {
+  return new ClipboardImageOperationQueue<vscode.Webview, TerminalInputAuthority>({
+    isTerminalAuthorityCurrent: (authority) => sm.isTerminalInputAuthorityCurrent(authority),
+    writeTerminalTrigger: (authority, trigger) => sm.writeWithTerminalInputAuthority(authority, trigger),
+  });
+}
+
+function createProviderWithClipboardQueue(sm: SessionManager, queue: ReturnType<typeof createClipboardImageQueue>) {
+  return new TerminalViewProvider(
+    { fsPath: "/mock/extension" } as vscode.Uri,
+    sm,
+    "sidebar",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    queue,
+  );
 }
 
 // ─── correlated clipboard-image preparation ─────────────────────────
@@ -242,6 +267,99 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
     expect(replacement.postMessageSpy).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "clipboardImageResult" }),
     );
+    sm.dispose();
+  });
+
+  it("routes admission, preparation, result, and settlement through the shared queue", async () => {
+    const sm = new SessionManager();
+    const queue = createClipboardImageQueue(sm);
+    const provider = createProviderWithClipboardQueue(sm, queue);
+    const { webviewView, messageHandlers, postMessageSpy } = createMockWebviewView();
+    provider.resolveWebviewView(webviewView, {} as vscode.WebviewViewResolveContext, {} as vscode.CancellationToken);
+    const tabId = sm.createSession("anywhereTerminal.sidebar", webviewView.webview);
+    const write = vi.spyOn(sm.getSession(tabId)!.pty, "write");
+    clipboardImageSyncMocks.handlePasteClipboardImage.mockResolvedValue({ trigger: "\x16" });
+
+    messageHandlers[0]?.({
+      type: "clipboardImageAdmission",
+      requestId: "queued-captured",
+      tabId,
+      operationKind: "webview-captured",
+    });
+
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "clipboardImageGrant", requestId: "queued-captured", tabId }),
+      ),
+    );
+    const admission = postMessageSpy.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === "clipboardImageAdmissionResult" && message.status === "accepted");
+    expect(admission).toBeDefined();
+
+    messageHandlers[0]?.({
+      type: "pasteClipboardImage",
+      requestId: "queued-captured",
+      hostLeaseId: admission.hostLeaseId,
+      tabId,
+      mimeType: "image/png",
+      data: "cG5n",
+    });
+
+    await vi.waitFor(() =>
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "clipboardImageResult",
+          requestId: "queued-captured",
+          hostLeaseId: admission.hostLeaseId,
+          operationKind: "webview-captured",
+          outcome: "hit",
+        }),
+      ),
+    );
+    expect(clipboardImageSyncMocks.handlePasteClipboardImage).toHaveBeenCalledWith(
+      expect.objectContaining({ tabId, data: "cG5n" }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(write).not.toHaveBeenCalled();
+
+    messageHandlers[0]?.({
+      type: "clipboardImageSettlement",
+      requestId: "queued-captured",
+      hostLeaseId: admission.hostLeaseId,
+      tabId,
+      operationKind: "webview-captured",
+      disposition: "commit",
+    });
+    expect(write).toHaveBeenCalledWith("\x16");
+    expect(queue.size).toBe(0);
+    sm.dispose();
+  });
+
+  it("cancels queue entries for replaced and disposed concrete webviews", () => {
+    const sm = new SessionManager();
+    const queue = createClipboardImageQueue(sm);
+    const cancelOrigin = vi.spyOn(queue, "cancelOrigin");
+    const provider = createProviderWithClipboardQueue(sm, queue);
+    const first = createMockWebviewView();
+    const replacement = createMockWebviewView();
+
+    provider.resolveWebviewView(
+      first.webviewView,
+      {} as vscode.WebviewViewResolveContext,
+      {} as vscode.CancellationToken,
+    );
+    provider.resolveWebviewView(
+      replacement.webviewView,
+      {} as vscode.WebviewViewResolveContext,
+      {} as vscode.CancellationToken,
+    );
+    for (const dispose of replacement.disposeHandlers) {
+      dispose();
+    }
+
+    expect(cancelOrigin).toHaveBeenCalledWith(first.webviewView.webview);
+    expect(cancelOrigin).toHaveBeenCalledWith(replacement.webviewView.webview);
     sm.dispose();
   });
 });

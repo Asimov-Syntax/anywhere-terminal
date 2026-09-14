@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { confirmKill } from "../session/killConfirmation";
 import type { PaneEvidenceStore } from "../session/PaneEvidenceStore";
-import type { SessionManager } from "../session/SessionManager";
+import type { SessionManager, TerminalInputAuthority } from "../session/SessionManager";
 import {
   affectsWorktreeRowActivation,
   readTerminalConfig,
@@ -27,6 +27,7 @@ import { parseEntryId, type VaultSessionEntry } from "../vault/types";
 import { normalizeVaultCustomName } from "../vault/VaultCustomNameRegistry";
 import type { CreateSessionOptions, VaultLauncher } from "../vault/VaultLauncher";
 import type { VaultService } from "../vault/VaultService";
+import { type ClipboardImageOperationQueue, isClipboardImageOperationKind } from "./ClipboardImageOperationQueue";
 import { handlePasteClipboardImage, handlePasteOsClipboardImage, readImageFromOsClipboard } from "./clipboardImageSync";
 import { FileTreeHost } from "./fileTreeHost";
 import type { WatcherPool } from "./fsWatcherPool";
@@ -175,6 +176,10 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
      * absent, every comparison stays lexical (D6, round-2 B1).
      */
     pathMemo: ResolvedPathMemo | null = null,
+    private readonly clipboardImageQueue: ClipboardImageOperationQueue<
+      vscode.Webview,
+      TerminalInputAuthority
+    > | null = null,
   ) {
     this.fileTreeHost = new FileTreeHost(
       gitDecorationProvider,
@@ -188,6 +193,10 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
     _context: vscode.WebviewViewResolveContext,
     _token: vscode.CancellationToken,
   ): void {
+    const previousOrigin = this._view?.webview;
+    if (previousOrigin && previousOrigin !== webviewView.webview) {
+      this.clipboardImageQueue?.cancelOrigin(previousOrigin);
+    }
     this._view = webviewView;
 
     // 1. Configure webview options
@@ -352,6 +361,7 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
       // Cancel any in-flight preview tokens — see design.md D10. Disposal is
       // owned by the handlers.
       this._previewTokens.cancelAll();
+      this.clipboardImageQueue?.cancelOrigin(webviewView.webview);
       this.rollbackAllPendingSplitChildren();
       // Release only the watcher client attached to this resolved webview.
       vaultWatchClient?.dispose();
@@ -883,6 +893,55 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
           }
           break;
 
+        case "clipboardImageAdmission":
+          if (
+            this.clipboardImageQueue &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0 &&
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            isClipboardImageOperationKind(message.operationKind)
+          ) {
+            const origin = webviewView.webview;
+            const viewId = this.getViewId();
+            const terminalAuthority = this.sessionManager.captureTerminalInputAuthority(message.tabId, viewId, origin);
+            if (terminalAuthority) {
+              this.clipboardImageQueue.admit({
+                requestId: message.requestId,
+                terminalId: message.tabId,
+                operationKind: message.operationKind,
+                origin,
+                viewId,
+                terminalAuthority,
+              });
+            }
+          }
+          break;
+
+        case "clipboardImageSettlement":
+          if (
+            this.clipboardImageQueue &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0 &&
+            typeof message.hostLeaseId === "string" &&
+            message.hostLeaseId.length > 0 &&
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            isClipboardImageOperationKind(message.operationKind) &&
+            (message.disposition === "commit" || message.disposition === "complete" || message.disposition === "drop")
+          ) {
+            this.clipboardImageQueue.settle({
+              requestId: message.requestId,
+              hostLeaseId: message.hostLeaseId,
+              terminalId: message.tabId,
+              operationKind: message.operationKind,
+              disposition: message.disposition,
+              origin: webviewView.webview,
+              viewId: this.getViewId(),
+            });
+          }
+          break;
+
         case "pasteClipboardImage":
           if (
             typeof message.tabId === "string" &&
@@ -895,6 +954,34 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
             const originWebview = webviewView.webview;
             const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
+            const hostLeaseId =
+              "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
+            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
+              this.clipboardImageQueue.prepare(
+                {
+                  requestId,
+                  hostLeaseId,
+                  terminalId: tabId,
+                  operationKind: "webview-captured",
+                  origin: originWebview,
+                  viewId: this.getViewId(),
+                },
+                async (signal) => {
+                  const prepared = await handlePasteClipboardImage(
+                    {
+                      tabId,
+                      mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
+                      data: message.data,
+                    },
+                    { agentKind, platform: process.platform, signal },
+                  );
+                  return prepared
+                    ? { operationKind: "webview-captured" as const, outcome: "hit" as const, trigger: prepared.trigger }
+                    : { operationKind: "webview-captured" as const, outcome: "miss" as const };
+                },
+              );
+              break;
+            }
             void handlePasteClipboardImage(
               {
                 tabId,
@@ -939,6 +1026,32 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
             // natively (macOS Ctrl+V → \x16).
             const { requestId, tabId } = message;
             const originWebview = webviewView.webview;
+            const hostLeaseId =
+              "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
+            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
+              this.clipboardImageQueue.prepare(
+                {
+                  requestId,
+                  hostLeaseId,
+                  terminalId: tabId,
+                  operationKind: "os-clipboard-preview",
+                  origin: originWebview,
+                  viewId: this.getViewId(),
+                },
+                async (signal) => {
+                  const img = await readImageFromOsClipboard(signal);
+                  return img
+                    ? {
+                        operationKind: "os-clipboard-preview" as const,
+                        outcome: "hit" as const,
+                        mimeType: img.mimeType,
+                        data: img.data,
+                      }
+                    : { operationKind: "os-clipboard-preview" as const, outcome: "miss" as const };
+                },
+              );
+              break;
+            }
             void readImageFromOsClipboard().then((img) => {
               this.safePostMessage(
                 originWebview,
@@ -975,6 +1088,37 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
             const originWebview = webviewView.webview;
             const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
+            const hostLeaseId =
+              "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
+            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
+              this.clipboardImageQueue.prepare(
+                {
+                  requestId,
+                  hostLeaseId,
+                  terminalId: tabId,
+                  operationKind: "os-clipboard-paste",
+                  origin: originWebview,
+                  viewId: this.getViewId(),
+                },
+                async (signal) => {
+                  const prepared = await handlePasteOsClipboardImage(tabId, {
+                    agentKind,
+                    platform: process.platform,
+                    signal,
+                  });
+                  return prepared
+                    ? {
+                        operationKind: "os-clipboard-paste" as const,
+                        outcome: "hit" as const,
+                        mimeType: prepared.mimeType,
+                        data: prepared.data,
+                        trigger: prepared.trigger,
+                      }
+                    : { operationKind: "os-clipboard-paste" as const, outcome: "miss" as const };
+                },
+              );
+              break;
+            }
             void handlePasteOsClipboardImage(tabId, { agentKind, platform: process.platform }).then((prepared) => {
               this.safePostMessage(
                 originWebview,

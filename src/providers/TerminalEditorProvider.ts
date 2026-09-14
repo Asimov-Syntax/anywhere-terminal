@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { disposalGrace } from "../session/closeGates";
 import { confirmKill, type RunningAgentPane } from "../session/killConfirmation";
 import type { PaneEvidenceStore } from "../session/PaneEvidenceStore";
-import type { SessionManager } from "../session/SessionManager";
+import type { SessionManager, TerminalInputAuthority } from "../session/SessionManager";
 import type { PendingSnapshot } from "../session/SessionSnapshot";
 import {
   affectsWorktreeRowActivation,
@@ -21,6 +21,7 @@ import { isWorktreeMessage } from "../types/messages";
 import { createTrackedPathResolver, type ResolvedPathMemo } from "../utils/resolvedPathMemo";
 import { agentKindForExecutable } from "../vault/registry";
 import type { VaultService } from "../vault/VaultService";
+import { type ClipboardImageOperationQueue, isClipboardImageOperationKind } from "./ClipboardImageOperationQueue";
 import { handlePasteClipboardImage, handlePasteOsClipboardImage, readImageFromOsClipboard } from "./clipboardImageSync";
 import { FileTreeHost } from "./fileTreeHost";
 import type { WatcherPool } from "./fsWatcherPool";
@@ -231,6 +232,10 @@ export class TerminalEditorProvider {
      * absent, every comparison stays lexical (D6, round-2 B1).
      */
     pathMemo: ResolvedPathMemo | null = null,
+    private readonly clipboardImageQueue: ClipboardImageOperationQueue<
+      vscode.Webview,
+      TerminalInputAuthority
+    > | null = null,
   ) {
     this._panel = panel;
     this._panelId = panelId;
@@ -261,6 +266,7 @@ export class TerminalEditorProvider {
     /** Revival goes through `revive`, so BOTH paths take it — a memo wired only
      *  here would leave every restored editor comparing lexically (round-2 B1). */
     pathMemo: ResolvedPathMemo | null = null,
+    clipboardImageQueue: ClipboardImageOperationQueue<vscode.Webview, TerminalInputAuthority> | null = null,
   ): vscode.Disposable {
     const panel = TerminalEditorProvider.newPanel(context);
 
@@ -276,6 +282,7 @@ export class TerminalEditorProvider {
       paneEvidence,
       vaultService,
       pathMemo,
+      clipboardImageQueue,
     );
 
     // Track this panel for config updates + the provider instance for host-side
@@ -337,6 +344,7 @@ export class TerminalEditorProvider {
     paneEvidence: PaneEvidenceStore | null = null,
     vaultService: VaultService | null = null,
     pathMemo: ResolvedPathMemo | null = null,
+    clipboardImageQueue: ClipboardImageOperationQueue<vscode.Webview, TerminalInputAuthority> | null = null,
   ): vscode.Disposable | undefined {
     // The cancellation is the CLAIM on the grace window, so it is checked. Once
     // the timer has fired the sessions are gone or going, and building a panel
@@ -358,6 +366,7 @@ export class TerminalEditorProvider {
       paneEvidence,
       vaultService,
       pathMemo,
+      clipboardImageQueue,
     );
     // The panel itself, matching `createPanel` — the caller holds it so a
     // deactivate tears the reopened tab down like any other.
@@ -385,6 +394,7 @@ export class TerminalEditorProvider {
     paneEvidence: PaneEvidenceStore | null = null,
     vaultService: VaultService | null = null,
     pathMemo: ResolvedPathMemo | null = null,
+    clipboardImageQueue: ClipboardImageOperationQueue<vscode.Webview, TerminalInputAuthority> | null = null,
   ): TerminalEditorProvider {
     const provider = new TerminalEditorProvider(
       context.extensionUri,
@@ -398,6 +408,7 @@ export class TerminalEditorProvider {
       paneEvidence,
       vaultService,
       pathMemo,
+      clipboardImageQueue,
     );
     TerminalEditorProvider._activePanels.add(panel);
     TerminalEditorProvider._instances.set(panel, provider);
@@ -533,6 +544,7 @@ export class TerminalEditorProvider {
       }
       // Cancel any in-flight preview tokens (D10); the handlers own disposal.
       this._previewTokens.cancelAll();
+      this.clipboardImageQueue?.cancelOrigin(this._panel.webview);
       // Permanent for this panel — it leaves `_instances` on the next line — so
       // the root it claimed in the shared path memo is released here. Panels
       // open and close without bound, and a closed one used to leave a dead
@@ -634,6 +646,58 @@ export class TerminalEditorProvider {
           }
           break;
 
+        case "clipboardImageAdmission":
+          if (
+            this.clipboardImageQueue &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0 &&
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            isClipboardImageOperationKind(message.operationKind)
+          ) {
+            const origin = this._panel.webview;
+            const terminalAuthority = this.sessionManager.captureTerminalInputAuthority(
+              message.tabId,
+              this._viewId,
+              origin,
+            );
+            if (terminalAuthority) {
+              this.clipboardImageQueue.admit({
+                requestId: message.requestId,
+                terminalId: message.tabId,
+                operationKind: message.operationKind,
+                origin,
+                viewId: this._viewId,
+                terminalAuthority,
+              });
+            }
+          }
+          break;
+
+        case "clipboardImageSettlement":
+          if (
+            this.clipboardImageQueue &&
+            typeof message.requestId === "string" &&
+            message.requestId.length > 0 &&
+            typeof message.hostLeaseId === "string" &&
+            message.hostLeaseId.length > 0 &&
+            typeof message.tabId === "string" &&
+            message.tabId.length > 0 &&
+            isClipboardImageOperationKind(message.operationKind) &&
+            (message.disposition === "commit" || message.disposition === "complete" || message.disposition === "drop")
+          ) {
+            this.clipboardImageQueue.settle({
+              requestId: message.requestId,
+              hostLeaseId: message.hostLeaseId,
+              terminalId: message.tabId,
+              operationKind: message.operationKind,
+              disposition: message.disposition,
+              origin: this._panel.webview,
+              viewId: this._viewId,
+            });
+          }
+          break;
+
         case "pasteClipboardImage":
           if (
             typeof message.tabId === "string" &&
@@ -646,6 +710,34 @@ export class TerminalEditorProvider {
             const originWebview = this._panel.webview;
             const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
+            const hostLeaseId =
+              "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
+            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
+              this.clipboardImageQueue.prepare(
+                {
+                  requestId,
+                  hostLeaseId,
+                  terminalId: tabId,
+                  operationKind: "webview-captured",
+                  origin: originWebview,
+                  viewId: this._viewId,
+                },
+                async (signal) => {
+                  const prepared = await handlePasteClipboardImage(
+                    {
+                      tabId,
+                      mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
+                      data: message.data,
+                    },
+                    { agentKind, platform: process.platform, signal },
+                  );
+                  return prepared
+                    ? { operationKind: "webview-captured" as const, outcome: "hit" as const, trigger: prepared.trigger }
+                    : { operationKind: "webview-captured" as const, outcome: "miss" as const };
+                },
+              );
+              break;
+            }
             void handlePasteClipboardImage(
               {
                 tabId,
@@ -686,6 +778,32 @@ export class TerminalEditorProvider {
           ) {
             const { requestId, tabId } = message;
             const originWebview = this._panel.webview;
+            const hostLeaseId =
+              "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
+            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
+              this.clipboardImageQueue.prepare(
+                {
+                  requestId,
+                  hostLeaseId,
+                  terminalId: tabId,
+                  operationKind: "os-clipboard-preview",
+                  origin: originWebview,
+                  viewId: this._viewId,
+                },
+                async (signal) => {
+                  const img = await readImageFromOsClipboard(signal);
+                  return img
+                    ? {
+                        operationKind: "os-clipboard-preview" as const,
+                        outcome: "hit" as const,
+                        mimeType: img.mimeType,
+                        data: img.data,
+                      }
+                    : { operationKind: "os-clipboard-preview" as const, outcome: "miss" as const };
+                },
+              );
+              break;
+            }
             void readImageFromOsClipboard().then((img) => {
               postOnce(
                 originWebview,
@@ -722,6 +840,37 @@ export class TerminalEditorProvider {
             const originWebview = this._panel.webview;
             const session = this.sessionManager.getSession(tabId);
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
+            const hostLeaseId =
+              "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
+            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
+              this.clipboardImageQueue.prepare(
+                {
+                  requestId,
+                  hostLeaseId,
+                  terminalId: tabId,
+                  operationKind: "os-clipboard-paste",
+                  origin: originWebview,
+                  viewId: this._viewId,
+                },
+                async (signal) => {
+                  const prepared = await handlePasteOsClipboardImage(tabId, {
+                    agentKind,
+                    platform: process.platform,
+                    signal,
+                  });
+                  return prepared
+                    ? {
+                        operationKind: "os-clipboard-paste" as const,
+                        outcome: "hit" as const,
+                        mimeType: prepared.mimeType,
+                        data: prepared.data,
+                        trigger: prepared.trigger,
+                      }
+                    : { operationKind: "os-clipboard-paste" as const, outcome: "miss" as const };
+                },
+              );
+              break;
+            }
             void handlePasteOsClipboardImage(tabId, { agentKind, platform: process.platform }).then((prepared) => {
               postOnce(
                 originWebview,
