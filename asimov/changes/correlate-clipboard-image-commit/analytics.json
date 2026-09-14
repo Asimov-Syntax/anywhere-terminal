@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "target": {
+    "kind": "change",
+    "id": "correlate-clipboard-image-commit"
+  },
+  "sessions": [
+    {
+      "sessionId": "28a97568-4819-463c-ba1d-bfd8d6b79abd",
+      "runtime": "claude",
+      "author": "huybuidac@gmail.com",
+      "attachedAt": 1789367947124,
+      "accounting": 2,
+      "windows": [
+        {
+          "from": 1789367947124,
+          "to": null
+        }
+      ],
+      "phases": [
+        {
+          "phase": "plan",
+          "from": 1789367947124
+        }
+      ],
+      "firstAt": 1789367947124,
+      "lastAt": 1789370224099,
+      "buckets": [
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "main",
+          "model": "gpt-5.6-sol",
+          "messages": 31,
+          "inputTokens": 46556,
+          "outputTokens": 23826,
+          "reasoningTokens": 12741,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 4220544,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-oracle",
+          "model": "gpt-5.6-sol",
+          "messages": 41,
+          "inputTokens": 177483,
+          "outputTokens": 39823,
+          "reasoningTokens": 29281,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 3648512,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        }
+      ]
+    }
+  ]
+}

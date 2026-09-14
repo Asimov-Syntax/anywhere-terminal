@@ -24,3 +24,49 @@
     - Outcome: Keyboard documentation matches ownership precedence and deferred clipboard-image vetoes.
     - Verify: none — documentation-only contract reconciliation
   - **Plan**: `docs/design/keyboard-input.md` updates capture-layer, paste-flow, rename-overlay and edge-case sections plus stale source anchors.
+
+## 2. Close review round 1 findings
+
+- [ ] 2_1 Consume modal-denied owned shortcuts before xterm
+  - **Deps**: 1_2
+  - **Refs**: specs/input-handler/spec.md#active-modal-capture-ownership; design.md D1, design.md D4; design.md OBL-2, design.md OBL-5; .reviews/round-1.md F001
+  - **Boundary**: No xterm custom-handler implementation, modal lifecycle, focus trap, stale-composition recovery, or unowned key behavior changes.
+  - **Acceptance**:
+    - Outcome: A modal blocks owned xterm shortcuts before custom handlers can emit terminal input.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
+  - **Plan**: `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts` order ownership before composition; use real production-wired xterm events for modifier+Backspace and genuine `onData`, divergent root and pane ids, later document capture, modal+composition, and no-modal positives. If jsdom cannot produce genuine `onData`, return to planning for a browser witness.
+
+- [ ] 2_2 Resolve raw shortcut actions before ownership work
+  - **Deps**: 2_1
+  - **Refs**: design.md D5, design.md OBL-6; .reviews/round-1.md F003
+  - **Boundary**: No supported shortcut set, paste ownership, modal semantics, or composition behavior change.
+  - **Acceptance**:
+    - Outcome: Unsupported raw keydowns are rejected before capture processing.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
+  - **Plan**: `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts` return resolved actions from one classifier; cover text, Enter, arrows, Backspace, paste shortcuts, absent and extra modifiers, and zero modal, composition, pane, and post calls; remove modal-candidate array allocation.
+
+- [ ] 2_3 Preserve production-shaped non-editable surface continuity
+  - **Deps**: 2_2
+  - **Refs**: specs/input-handler/spec.md#non-editable-global-shortcut-continuity; design.md D6; design.md OBL-3
+  - **Boundary**: No File Tree, Vault, editable-owner, or active-pane implementation changes.
+  - **Acceptance**:
+    - Outcome: Production-shaped File Tree and Vault owners retain active-pane shortcuts.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
+  - **Plan**: `src/webview/input/TerminalCaptureOwnership.test.ts` replaces native-button-only evidence with nested focusable `role="button"` and `role="option"` owners while retaining real search and rename denial shapes.
+
+- [ ] 2_4 Route capture through the shared active-pane resolver
+  - **Deps**: 2_3
+  - **Refs**: specs/input-handler/spec.md#non-editable-global-shortcut-continuity; design.md D3, design.md D4; design.md OBL-7; .reviews/round-1.md F004
+  - **Boundary**: No active-pane selection, root fallback, navigation state, or generic input routing change.
+  - **Acceptance**:
+    - Outcome: Capture wiring passes the existing active-pane resolver by reference.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts && rg -q 'getActiveTerminalTargetId: getActivePaneId' src/webview/main.ts
+  - **Plan**: `src/webview/main.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts` inject the existing function reference and retain divergent root and pane behavior evidence.
+
+- [ ] 2_5 Reconcile documentation after review remediation
+  - **Deps**: 2_4
+  - **Refs**: specs/input-handler/spec.md#{active-modal-capture-ownership, deferred-clipboard-image-modal-revalidation}; design.md D1, design.md D2, design.md D3, design.md D5, design.md D6; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
+  - **Acceptance**:
+    - Outcome: Keyboard documentation matches modal consumption, shared routing, and correlated host commit.
+    - Verify: none — documentation-only contract reconciliation
+  - **Plan**: `docs/design/keyboard-input.md` updates propagation and composition order, action classification, production surface shapes, pane resolution, and prerequisite host-result flow.

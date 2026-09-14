@@ -6,15 +6,15 @@
 
 ## Plan
 
-- [x] Gate 1: direction approved — user approved separate ownership scope and shared image-paste guarding
-- [x] `asm change validate` passes
-- [x] Gate 2: plan approved — user selected Approve & build
+- [x] Gate 1: direction approved — user retained live modal ownership and selected the linearized two-phase prerequisite after review
+- [x] `asm change validate` passes — five serialized remediation waves
+- [x] Gate 2: remediation plan approved — user selected Approve & build
 
 ## Implement
 
-- [x] All tasks done (`tasks.md`)
-- [x] Verify gate: check-types passed; check-mode Biome passed with 7 untouched warnings; test:unit passed 335 files / 8152 tests; OBL witnesses passed 12/12
-- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [ ] All tasks done (`tasks.md`) — original tasks remain complete; review remediation pending
+- [ ] Verify gate — prior evidence superseded by review remediation
+- [ ] Review done — round 1 BLOCK; F001–F004 accepted for remediation
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
 
@@ -30,18 +30,23 @@
 <!-- Blueprint source, lane, and the SHA the plan is written against below. Optional: one-line orphan decisions only — scope boundaries, deviations, rejected alternatives with no home elsewhere. -->
 
 Blueprint: none
-Lane: full (standard) — raw terminal ingress spans shortcut, clipboard-image, editable and modal owners | flags: none
+Lane: full (standard) — review remediation spans DOM propagation, hot-path ownership and a cross-boundary prerequisite | flags: re-review
 Admission: new-owner — document-capture terminal input ownership
-Planned at: 694ea7b2
+Planned at: df9f5c90
 
-Must-nots: no xterm-helper false denial, terminal traffic from external editable/modal owners, active-pane routing change or host-protocol change.
-Real-dependency: task 1_1 — the focused DOM witness exercises both production capture adapters through one ownership policy.
-Delivery order: land before `recover-stale-ime-composition`; both lease `src/webview/main.ts`, with no behavioral dependency.
+Must-nots: no xterm-helper false denial, modal-owned terminal traffic, native modal/editable suppression, root-tab routing drift, or host-protocol duplication outside the prerequisite.
+Review handback: round 1 F001–F004 accepted; D1 now consumes modal-denied xterm shortcuts, D2 depends on correlated host commit, D3 reuses shared pane routing; parent/child IDs `guard-terminal-capture-input` / `correlate-clipboard-image-commit`.
+Prerequisite: `correlate-clipboard-image-commit` must build, independently review to APPROVE, archive, and return F002 evidence before task 2_1 starts.
+Real-dependency: task 2_1 — a production-wired real xterm witness proves modal capture stops both custom-handler and onData terminal emission.
+Delivery order: archive `correlate-clipboard-image-commit`, close this change's F001/F003/F004 and re-review, then start `recover-stale-ime-composition`; all three lease `src/webview/main.ts` serially.
 Selection source: audit candidate VST-02; the user explicitly included clipboard-image probes in the ownership scope.
 Plan attack: user accepted modification of the initial ingress, modal-semantics, real-xterm and witness findings; the resumed attack found deferred modal TOCTOU.
 Oracle disposition: user selected live modal revalidation before deferred clipboard access and after awaits before cache or messaging; artifacts and witnesses were revised accordingly.
-Plan attack final: no remaining BLOCK or WARN; OBL-1 through OBL-4 supported.
+Prior plan attack final: superseded by review round 1, which found F001 local propagation and F002 host-continuation gaps despite OBL-1 through OBL-4 being marked supported.
+Replan attack: oracle BLOCKs accepted — modal consumption now precedes composition, both xterm emission paths are separately witnessed, and child evidence remains unresolved until archive; WARN/SUGGEST items accepted for production-shaped surfaces, full negative classifier matrix, direct resolver source evidence, and same-node wording.
+Oracle disposition: OBL-1 remains supported by unchanged current evidence; OBL-2 through OBL-7 remain unresolved until remediation and archived child OBL-1 through OBL-4 evidence exist.
+User decision: selected the linearized two-phase guarantee; strict physical PTY-write veto and OS clipboard cancellation remain outside scope.
 Build baseline: plan-only commit `5badeb38`; no production drift from `Planned at` before task 1_1.
 Commits: `76a72499` task 1_1; `76bb6b1a` task 1_2.
-Witnesses: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass — focused production-adapter suite 12/12, including real xterm helper DOM and modal activation inside deferred work.
+Prior witnesses: 12/12 passed but review invalidated OBL-2/OBL-4 coverage because the suite omitted production xterm wiring and host-return continuations; revised OBL-1 through OBL-7 are unexecuted.
 Gate note: the first full-test invocation exited 1 without a retained failure summary; no code changed, and two subsequent retained/direct runs passed 335 files / 8152 tests. Touched-file Biome was clean; the project lint gate's 7 warnings are in untouched files.

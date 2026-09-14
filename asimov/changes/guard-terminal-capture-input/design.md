@@ -10,58 +10,94 @@ Every document-capture path that can emit terminal-directed shortcut or clipboar
 
 An active semantic modal is a connected `role="dialog"` element with `aria-modal="true"` that is not itself, or inside an ancestor, marked `hidden` or `aria-hidden="true"`. Text-editable owners include text-entry `input` types, `textarea`, `select`, active `contenteditable`, and ARIA `textbox`, `searchbox`, `combobox`, or `spinbutton` widgets.
 
+Raw and paste-shortcut keydowns SHALL use this order: classify the supported shortcut without DOM, composition, routing, or effects; evaluate ownership; consume modal-denied xterm origins with `preventDefault()` and `stopPropagation()`; return non-consuming for other denials; apply composition suppression; then resolve the captured pane and perform allowed effects. `stopPropagation()` SHALL preserve later listeners on the same document node while preventing delivery to xterm's target-local handlers; `stopImmediatePropagation()` is forbidden.
+
 #### Rationale
 
-A modal must retain ownership even if focus escapes its trap. Without an active modal, xterm's helper input must win before generic text-editable detection because that helper is itself a textarea. Search and rename handlers cannot protect themselves after the earlier document capture phase.
+A modal must retain ownership even if focus escapes its trap. Without an active modal, xterm's helper input must win before generic text-editable detection because that helper is itself a textarea. Search and rename handlers cannot protect themselves after the earlier document capture phase. Review round 1 F001 established that a non-consuming modal return still reaches the production xterm handler and can emit Ctrl+U to the wrong terminal. Explicitly placing modal consumption before composition prevents stale composition state from reopening that path; Escape and Tab remain on their existing modal path because they are not owned shortcut shapes.
 
-### D2: Every clipboard-image ingress shares initial denial and a live modal veto
+### D2: Every clipboard-image ingress shares initial denial and a correlated live veto
 
 #### Contract
 
 The raw shortcut keydown, paste-shortcut probe keydown, and image-bearing paste ingress SHALL consume the same initial ownership result. Initial denial SHALL occur before terminal target resolution, clipboard API or `clipboardData` inspection, timer creation, image-cache mutation, `preventDefault`, or `postMessage`.
 
-A permitted operation that crosses a timer or await boundary SHALL re-evaluate active semantic modal state before clipboard access and after each asynchronous return before cache mutation or messaging. A newly active modal vetoes all remaining work. Non-modal event-origin ownership remains the ingress decision; this continuation rule does not retarget an accepted event when focus later moves.
+A permitted operation that crosses a timer or webview await boundary SHALL re-evaluate active semantic modal state before clipboard access and after each asynchronous return before cache mutation or messaging. Host-bound clipboard preparation SHALL use the correlated two-phase contract owned by prerequisite `correlate-clipboard-image-commit`; the matching result is consumed and revalidated before returned cache or terminal commit. A newly observed modal vetoes all remaining effects. Non-modal event-origin ownership remains the ingress decision; this continuation rule does not retarget an accepted event when focus later moves.
 
 #### Rationale
 
-Current clipboard-image handling has three document ingress sites, delayed probes and asynchronous forwarding. An ingress-only snapshot would allow clipboard work or terminal messages after a modal takes global ownership.
+Current clipboard-image handling has three document ingress sites, delayed probes and asynchronous forwarding. Review round 1 F002 proved that a final pre-`postMessage` check cannot govern host work after IPC. The prerequisite restores a webview-owned linearized commit point after host preparation without making this change own host protocol state. The user selected that linearized guarantee over a stricter physical host-write veto.
 
 ### D3: Existing terminal target selection remains authoritative
 
 #### Contract
 
-When ownership permits terminal capture, the current active root-tab and active-pane resolution SHALL remain unchanged. This change introduces no host message, focus, navigation or terminal-local key-handler contract.
+When ownership permits terminal capture, the existing `getActivePaneId` function reference SHALL supply the captured terminal/session id directly to the adapter. Root-tab fallback, split-pane selection, focus changes after ingress, generic `input` routing, and stale-session no-op behavior remain unchanged. The adapter wiring SHALL NOT reproduce the resolver expression.
 
 #### Rationale
 
-The defect is ownership before routing, not routing identity. Replacing target selection would mix this safety correction with navigation behavior.
+The defect is ownership before routing, not routing identity. Reusing the existing resolver prevents the duplicate expression identified by review F004 from drifting toward root-tab writes. A behavioral split-pane witness alone cannot distinguish direct reuse from the existing equivalent copy, so the build also needs static source evidence.
 
-### D4: Verification uses production-shaped ingress and xterm DOM
+### D4: Verification uses both production xterm emission paths
 
 #### Contract
 
-The focused witness SHALL execute the production raw-keydown, paste-probe and paste adapters. The xterm-helper case SHALL open the installed `@xterm/xterm` in the test DOM and target its real helper textarea rather than a hand-authored `.xterm` fixture. Deferred witnesses SHALL activate a modal inside the timer or await window and observe cancellation at the next required veto point.
+The focused witness SHALL open installed `@xterm/xterm`, attach the production custom key handler and `onData` wiring, and use divergent `root-tab` and `split-pane` ids. Under an active modal it SHALL separately dispatch:
+
+- realistic modifier+Backspace to prove the direct custom-handler Ctrl+U path is unreachable;
+- realistic Shift+Enter, or another owned shortcut that installed xterm genuinely emits through `onData`, to prove the xterm-core path is unreachable.
+
+Each modal case SHALL observe `defaultPrevented === true`, invocation of a later document-capture listener, and no root or pane input. With no modal, the same shortcuts SHALL retain their existing split-pane effects. An active-modal case with application composition state true SHALL remain consumed. If jsdom cannot produce genuine installed-xterm `onData`, the task returns to planning for a browser witness rather than accepting an empty spy.
+
+Deferred witnesses SHALL activate a modal inside timer or await windows and before a correlated host result, then observe cancellation at the next required veto point. Sidebar and editor host-result evidence belongs to prerequisite `correlate-clipboard-image-commit`.
 
 #### Rationale
 
-A pure classifier fixture could pass while production ingress bypasses it, while the assumed xterm ancestry is wrong, or while deferred work ignores a newly active modal.
+The prior suite opened real xterm DOM but omitted production input wiring, so its modal assertion could not observe F001. The two production emission paths require independent events; one passing probe cannot stand in for the other.
+
+### D5: Raw shortcut recognition precedes modal DOM work
+
+#### Contract
+
+The raw-keydown adapter SHALL resolve its supported action and terminal bytes from event fields before consulting ownership, composition, target resolution, or effects. Unsupported raw keydowns SHALL perform no semantic-modal query, composition getter, pane resolver, or message post. The negative matrix SHALL include ordinary text; Enter, arrows, and Backspace with absent or extra modifiers; and paste shortcuts delegated only to the paste adapter. Modal candidate enumeration SHALL avoid materializing a copied array.
+
+Paste-shortcut recognition SHALL likewise precede ownership and composition checks.
+
+#### Rationale
+
+Review F003 found a document-wide query and allocation on every raw keydown, including ordinary terminal typing. Returning the resolved action rather than a broad boolean avoids a second, drifting copy of shortcut-shape logic.
+
+### D6: Continuity witnesses use production-shaped surface owners
+
+#### Contract
+
+File Tree continuity SHALL use a focusable `role="button"` owner with nested content, and Vault continuity SHALL use a focusable `role="option"` owner with nested content. The existing File Tree search and Vault rename text-entry denial cases SHALL remain.
+
+#### Rationale
+
+Native buttons do not witness the production target shapes. A classifier accidentally restricted to `HTMLButtonElement` would pass the former tests while breaking both real surfaces.
 
 ## Risk Map
 
 | Component | Risk | Mitigation |
 |---|---|---|
-| Active modal | Focus escapes the trap and terminal receives input | Modal ownership precedes xterm and is based on active semantic dialog state |
-| xterm helper textarea | Generic editable detection blocks terminal shortcuts | Xterm ancestry precedes text-editable detection and uses a real opened xterm witness |
-| Search and rename inputs | Capture-phase shortcut emits raw PTY input before local handlers run | Deny text-editable owners before target resolution |
-| Clipboard-image ingress | Reads, timers, cache writes or host messages occur despite initial denial | Apply one result before every initial side effect across all three ingress sites |
-| Deferred clipboard work | Modal opens after accepted ingress and before async effects | Recheck modal state at timer entry and after awaits before mutation or messaging |
-| File Tree and Vault | Broad focus guard removes intentional global shortcuts | Keep non-editable surfaces allowed and cover active-pane routing |
+| Active modal over xterm | Shortcut reaches xterm-local input behind modal | Consume recognized xterm-origin shortcut before composition and target delivery while preserving same-node modal listeners |
+| Xterm helper textarea | Generic editable detection blocks terminal shortcuts | Xterm ancestry precedes text-editable detection and uses two production-wired xterm paths |
+| Search and rename inputs | Capture emits raw PTY input before local handlers | Deny text-editable owners before target resolution |
+| Clipboard-image host return | Host continuation commits after modal ownership | Depend on correlated prepare/result contract and recheck modal at returned linearized commit point |
+| File Tree and Vault | Broad focus guard removes intentional shortcuts | Cover production-shaped non-editable owners and shared active-pane routing |
+| Raw keyboard hot path | Modal DOM scan adds latency to ordinary typing | Resolve only supported action shapes first; full negative matrix; no candidate-array allocation |
+| Split routing | Duplicate lookup sends to root tab | Inject existing function reference; retain behavioral and static witnesses |
+| Composition state | Stale flag bypasses modal consumption | Ownership and modal consumption precede composition suppression |
 
 ## Obligation Ledger
 
 | ID | Claim | Semantics | Defeater | Witness/check | Disposition |
 |---|---|---|---|---|---|
-| OBL-1 | Xterm remains terminal-owned without an active modal | Real helper-textarea events are allowed before editable checks | Installed xterm's helper is denied because it is a textarea | X: `src/webview/input/TerminalCaptureOwnership.test.ts` — open installed xterm and remove xterm precedence | supported — production delegates helper creation to installed xterm, and D4 requires observing that real DOM rather than assuming its shape |
-| OBL-2 | Editable and modal owners cause no terminal ingress side effect | Initial modal/editable denial precedes all ingress effects; modal is rechecked across deferred work | A denied event or newly modal continuation reads, schedules, caches, prevents native paste or posts | X: `src/webview/input/TerminalCaptureOwnership.test.ts` — spies cover initial boundaries and modal activation inside timer/await windows | supported — D1 supplies owner classification and D2 supplies both initial ordering and a live modal veto |
-| OBL-3 | Non-editable surfaces retain global terminal shortcuts | File Tree and Vault non-editable targets remain in the allow remainder | A broad non-xterm rule denies those surfaces | X: `src/webview/input/TerminalCaptureOwnership.test.ts` — broad denial loses the existing split active-pane message | supported — the ordered policy excludes only active modal and identified text-editable owners |
-| OBL-4 | Shortcut and clipboard-image ownership cannot drift | Raw keydown, probe keydown and paste adapters consume one policy; deferred image work consumes one modal veto | Any production adapter or continuation bypasses the shared boundary | X: `src/webview/input/TerminalCaptureOwnership.test.ts` — bypass each adapter and deferred veto in turn | supported — D2 enumerates all current ingress and continuation points and D4 requires executing them |
+| OBL-1 | Xterm remains terminal-owned without an active modal | Real helper-textarea owned shortcuts are allowed before editable checks | Installed xterm helper is denied because it is a textarea | X: `src/webview/input/TerminalCaptureOwnership.test.ts` — open installed xterm and preserve no-modal positives | supported — current ancestry precedence and installed-helper positive witness already establish this unchanged construction |
+| OBL-2 | Editable and modal owners cause no terminal ingress effect | Initial denial precedes effects; modal xterm shortcuts are consumed before composition; correlated results recheck ownership | A denied event, stale composition bypass, local xterm overlap, or newly modal continuation posts/caches | X: revised ownership suite plus archived child OBL-1 through OBL-4 evidence | unresolved — F001 remediation is unbuilt and prerequisite evidence has not returned |
+| OBL-3 | Non-editable surfaces retain global terminal shortcuts | Production-shaped File Tree and Vault owners remain in the allow remainder | A native-button-only classifier denies real role owners | X: focused ownership suite with nested `role="button"` and `role="option"` targets | unresolved — policy construction is sound but the production-shaped continuity witness is unexecuted |
+| OBL-4 | Shortcut and clipboard-image ownership cannot drift | All production adapters use one initial policy; every deferred effect uses its required veto | Any adapter, host await, legacy reply, or correlated continuation bypasses ownership | X: revised ownership suite plus archived child OBL-1, OBL-2, OBL-3, and OBL-4 evidence | unresolved — child implementation/review evidence and revised local witnesses are pending |
+| OBL-5 | Modal consumption blocks both xterm emission paths | Owned xterm shortcut cannot reach direct custom-handler post or xterm-core `onData`; same-node modal listener still runs | One path remains unwitnessed, composition bypasses ownership, or immediate stop suppresses modal arbitration | X: production-wired real-xterm modifier+Backspace and genuine-onData events with later capture spy | unresolved — propagation construction is sound but both target witnesses are unexecuted |
+| OBL-6 | Unsupported raw keys avoid ownership work | Full unsupported shape matrix performs no modal, composition, pane, or post call | Broad classifier accepts common absent/extra-modifier shapes or steals paste shortcuts | X: focused ownership table covering text, Enter, arrows, Backspace, and paste modifier variants | unresolved — target action classifier and complete negative matrix do not exist yet |
+| OBL-7 | Capture routing reuses the active split-pane owner | Existing function reference is injected and allowed events target the pane id | Wiring reproduces lookup or receives root id while pane differs | X: focused divergent-id behavior plus static `getActiveTerminalTargetId: getActivePaneId` check | unresolved — current behavior routes correctly through a duplicated expression; direct reuse evidence is pending |
