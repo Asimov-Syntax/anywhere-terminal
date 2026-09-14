@@ -300,7 +300,7 @@ describe("TerminalEditorProvider: correlated clipboard-image preparation", () =>
     }
     expect(writeToSession).not.toHaveBeenCalled();
 
-    resolvePreparation({ trigger: "" });
+    resolvePreparation({ trigger: "\x16" });
     await vi.waitFor(() =>
       expect(postMessageSpy).toHaveBeenCalledWith({
         type: "clipboardImageResult",
@@ -308,7 +308,7 @@ describe("TerminalEditorProvider: correlated clipboard-image preparation", () =>
         tabId: "session-a",
         operationKind: "webview-captured",
         outcome: "hit",
-        trigger: "",
+        trigger: "\x16",
       }),
     );
     expect(writeToSession).not.toHaveBeenCalled();

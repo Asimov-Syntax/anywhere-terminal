@@ -31,7 +31,7 @@ function capturedResult(requestId = "request-1", tabId = "tab-1"): ClipboardImag
     tabId,
     operationKind: "webview-captured",
     outcome: "hit",
-    trigger: "",
+    trigger: "\x16",
   };
 }
 
@@ -165,7 +165,7 @@ describe("ClipboardImageRequestCoordinator", () => {
       outcome: "hit",
       mimeType: "image/png",
       data: "image-bytes",
-      trigger: "",
+      trigger: "\x16",
     };
     expect(coordinator.consume(pasteHit)).toEqual(pasteHit);
     expect(scheduler.timers[1].cleared).toBe(true);

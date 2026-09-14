@@ -138,7 +138,7 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
     });
     expect(writeToSession).not.toHaveBeenCalled();
 
-    resolvePreparation({ trigger: "" });
+    resolvePreparation({ trigger: "\x16" });
     await vi.waitFor(() =>
       expect(postMessageSpy).toHaveBeenCalledWith({
         type: "clipboardImageResult",
@@ -146,7 +146,7 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
         tabId: "session-a",
         operationKind: "webview-captured",
         outcome: "hit",
-        trigger: "",
+        trigger: "\x16",
       }),
     );
     expect(writeToSession).not.toHaveBeenCalled();
@@ -233,7 +233,7 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
       {} as vscode.CancellationToken,
     );
 
-    resolvePreparation({ trigger: "" });
+    resolvePreparation({ trigger: "\x16" });
     await vi.waitFor(() =>
       expect(first.postMessageSpy).toHaveBeenCalledWith(
         expect.objectContaining({ type: "clipboardImageResult", requestId: "origin-request" }),
