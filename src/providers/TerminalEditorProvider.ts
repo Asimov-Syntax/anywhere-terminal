@@ -712,60 +712,32 @@ export class TerminalEditorProvider {
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
             const hostLeaseId =
               "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
-            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
-              this.clipboardImageQueue.prepare(
-                {
-                  requestId,
-                  hostLeaseId,
-                  terminalId: tabId,
-                  operationKind: "webview-captured",
-                  origin: originWebview,
-                  viewId: this._viewId,
-                },
-                async (signal) => {
-                  const prepared = await handlePasteClipboardImage(
-                    {
-                      tabId,
-                      mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
-                      data: message.data,
-                    },
-                    { agentKind, platform: process.platform, signal },
-                  );
-                  return prepared
-                    ? { operationKind: "webview-captured" as const, outcome: "hit" as const, trigger: prepared.trigger }
-                    : { operationKind: "webview-captured" as const, outcome: "miss" as const };
-                },
-              );
+            if (!this.clipboardImageQueue || hostLeaseId.length === 0) {
               break;
             }
-            void handlePasteClipboardImage(
+            this.clipboardImageQueue.prepare(
               {
-                tabId,
-                mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
-                data: message.data,
+                requestId,
+                hostLeaseId,
+                terminalId: tabId,
+                operationKind: "webview-captured",
+                origin: originWebview,
+                viewId: this._viewId,
               },
-              { agentKind, platform: process.platform },
-            ).then((prepared) => {
-              postOnce(
-                originWebview,
-                prepared
-                  ? {
-                      type: "clipboardImageResult",
-                      requestId,
-                      tabId,
-                      operationKind: "webview-captured",
-                      outcome: "hit",
-                      trigger: prepared.trigger,
-                    }
-                  : {
-                      type: "clipboardImageResult",
-                      requestId,
-                      tabId,
-                      operationKind: "webview-captured",
-                      outcome: "miss",
-                    },
-              );
-            });
+              async (signal) => {
+                const prepared = await handlePasteClipboardImage(
+                  {
+                    tabId,
+                    mimeType: typeof message.mimeType === "string" ? message.mimeType : "image/png",
+                    data: message.data,
+                  },
+                  { agentKind, platform: process.platform, signal },
+                );
+                return prepared
+                  ? { operationKind: "webview-captured" as const, outcome: "hit" as const, trigger: prepared.trigger }
+                  : { operationKind: "webview-captured" as const, outcome: "miss" as const };
+              },
+            );
           }
           break;
 
@@ -780,52 +752,30 @@ export class TerminalEditorProvider {
             const originWebview = this._panel.webview;
             const hostLeaseId =
               "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
-            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
-              this.clipboardImageQueue.prepare(
-                {
-                  requestId,
-                  hostLeaseId,
-                  terminalId: tabId,
-                  operationKind: "os-clipboard-preview",
-                  origin: originWebview,
-                  viewId: this._viewId,
-                },
-                async (signal) => {
-                  const img = await readImageFromOsClipboard(signal);
-                  return img
-                    ? {
-                        operationKind: "os-clipboard-preview" as const,
-                        outcome: "hit" as const,
-                        mimeType: img.mimeType,
-                        data: img.data,
-                      }
-                    : { operationKind: "os-clipboard-preview" as const, outcome: "miss" as const };
-                },
-              );
+            if (!this.clipboardImageQueue || hostLeaseId.length === 0) {
               break;
             }
-            void readImageFromOsClipboard().then((img) => {
-              postOnce(
-                originWebview,
-                img
+            this.clipboardImageQueue.prepare(
+              {
+                requestId,
+                hostLeaseId,
+                terminalId: tabId,
+                operationKind: "os-clipboard-preview",
+                origin: originWebview,
+                viewId: this._viewId,
+              },
+              async (signal) => {
+                const img = await readImageFromOsClipboard(signal);
+                return img
                   ? {
-                      type: "clipboardImageResult",
-                      requestId,
-                      tabId,
-                      operationKind: "os-clipboard-preview",
-                      outcome: "hit",
+                      operationKind: "os-clipboard-preview" as const,
+                      outcome: "hit" as const,
                       mimeType: img.mimeType,
                       data: img.data,
                     }
-                  : {
-                      type: "clipboardImageResult",
-                      requestId,
-                      tabId,
-                      operationKind: "os-clipboard-preview",
-                      outcome: "miss",
-                    },
-              );
-            });
+                  : { operationKind: "os-clipboard-preview" as const, outcome: "miss" as const };
+              },
+            );
           }
           break;
 
@@ -842,58 +792,35 @@ export class TerminalEditorProvider {
             const agentKind = session?.isAgentLaunch ? agentKindForExecutable(session.shell) : undefined;
             const hostLeaseId =
               "hostLeaseId" in message && typeof message.hostLeaseId === "string" ? message.hostLeaseId : "";
-            if (this.clipboardImageQueue && hostLeaseId.length > 0) {
-              this.clipboardImageQueue.prepare(
-                {
-                  requestId,
-                  hostLeaseId,
-                  terminalId: tabId,
-                  operationKind: "os-clipboard-paste",
-                  origin: originWebview,
-                  viewId: this._viewId,
-                },
-                async (signal) => {
-                  const prepared = await handlePasteOsClipboardImage(tabId, {
-                    agentKind,
-                    platform: process.platform,
-                    signal,
-                  });
-                  return prepared
-                    ? {
-                        operationKind: "os-clipboard-paste" as const,
-                        outcome: "hit" as const,
-                        mimeType: prepared.mimeType,
-                        data: prepared.data,
-                        trigger: prepared.trigger,
-                      }
-                    : { operationKind: "os-clipboard-paste" as const, outcome: "miss" as const };
-                },
-              );
+            if (!this.clipboardImageQueue || hostLeaseId.length === 0) {
               break;
             }
-            void handlePasteOsClipboardImage(tabId, { agentKind, platform: process.platform }).then((prepared) => {
-              postOnce(
-                originWebview,
-                prepared
+            this.clipboardImageQueue.prepare(
+              {
+                requestId,
+                hostLeaseId,
+                terminalId: tabId,
+                operationKind: "os-clipboard-paste",
+                origin: originWebview,
+                viewId: this._viewId,
+              },
+              async (signal) => {
+                const prepared = await handlePasteOsClipboardImage(tabId, {
+                  agentKind,
+                  platform: process.platform,
+                  signal,
+                });
+                return prepared
                   ? {
-                      type: "clipboardImageResult",
-                      requestId,
-                      tabId,
-                      operationKind: "os-clipboard-paste",
-                      outcome: "hit",
+                      operationKind: "os-clipboard-paste" as const,
+                      outcome: "hit" as const,
                       mimeType: prepared.mimeType,
                       data: prepared.data,
                       trigger: prepared.trigger,
                     }
-                  : {
-                      type: "clipboardImageResult",
-                      requestId,
-                      tabId,
-                      operationKind: "os-clipboard-paste",
-                      outcome: "miss",
-                    },
-              );
-            });
+                  : { operationKind: "os-clipboard-paste" as const, outcome: "miss" as const };
+              },
+            );
           }
           break;
 

@@ -84,8 +84,6 @@ export function allowsTerminalCapture(target: EventTarget | null): boolean {
 export interface ClipboardImageResultHandlerOptions {
   clipboardImageRequests: ClipboardImageRequestCoordinator;
   getPastedImageStore: (targetId: string) => { add(file: File): void } | undefined;
-  /** Transitional ignored seam for callers migrated in task 3_3. */
-  postMessage?: (message: unknown) => void;
   hasActiveSemanticModal?: () => boolean;
 }
 

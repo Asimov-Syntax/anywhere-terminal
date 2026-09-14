@@ -210,13 +210,11 @@ describe("createMessageRouter", () => {
       tabId: "pane-1",
       operationKind: "os-clipboard-preview",
       outcome: "miss",
-    } as ExtensionToWebViewMessage;
+    };
 
     dispatch(admission);
     dispatch(grant);
     dispatch(result);
-    dispatch({ type: "clipboardImagePreview", tabId: "pane-1", mimeType: "image/png", data: "cG5n" });
-    dispatch({ type: "osClipboardPasteMiss", tabId: "pane-1" });
 
     expect(handlers.onClipboardImageAdmissionResult).toHaveBeenCalledWith(admission);
     expect(handlers.onClipboardImageGrant).toHaveBeenCalledWith(grant);

@@ -9,7 +9,6 @@ import type {
   AgentActivityStatusMessage,
   ClipboardImageAdmissionResultMessage,
   ClipboardImageGrantMessage,
-  ClipboardImageResultMessage,
   CloseSplitPaneByIdMessage,
   ConfigUpdateMessage,
   CtxClearMessage,
@@ -24,6 +23,7 @@ import type {
   GitStatusChangedMessage,
   HoverPreviewSettingsMessage,
   InsertPathEffectMessage,
+  LeasedClipboardImageResultMessage,
   OpenVaultMessage,
   OutputMessage,
   ReadDirectoryResponseMessage,
@@ -149,7 +149,7 @@ export interface MessageHandlers {
   // ── Serialized clipboard-image operation lifecycle ──
   onClipboardImageAdmissionResult(msg: ClipboardImageAdmissionResultMessage): void;
   onClipboardImageGrant(msg: ClipboardImageGrantMessage): void;
-  onClipboardImageResult(msg: ClipboardImageResultMessage): void;
+  onClipboardImageResult(msg: LeasedClipboardImageResultMessage): void;
   // ── Cursor Agent semantic status (integrate-cursor-agent) ──
   // Optional: a webview without a mounted status projection safely ignores it.
   onAgentActivityStatus?(msg: AgentActivityStatusMessage): void;

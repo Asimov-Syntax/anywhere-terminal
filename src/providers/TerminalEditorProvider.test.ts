@@ -310,21 +310,14 @@ describe("TerminalEditorProvider.createPanel", () => {
 });
 
 describe("TerminalEditorProvider: correlated clipboard-image preparation", () => {
-  it("returns a captured-image hit without writing the session after async preparation", async () => {
+  it("rejects unleased preparation instead of running a clipboard operation", async () => {
     const ctx = createMockContext();
     const sm = new SessionManager();
-    const writeToSession = vi.spyOn(sm, "writeToSession");
     const vscode = await import("vscode");
     const createSpy = vi.spyOn(vscode.window, "createWebviewPanel");
     TerminalEditorProvider.createPanel(ctx, sm);
     const panel = createSpy.mock.results[0].value;
     const postMessageSpy = vi.spyOn(panel.webview, "postMessage");
-    let resolvePreparation!: (value: { trigger: string } | null) => void;
-    clipboardImageSyncMocks.handlePasteClipboardImage.mockReturnValue(
-      new Promise((resolve) => {
-        resolvePreparation = resolve;
-      }),
-    );
 
     for (const handler of panel.__messageHandlers) {
       handler({
@@ -334,61 +327,14 @@ describe("TerminalEditorProvider: correlated clipboard-image preparation", () =>
         mimeType: "image/png",
         data: "cG5n",
       });
-    }
-    expect(writeToSession).not.toHaveBeenCalled();
-
-    resolvePreparation({ trigger: "\x16" });
-    await vi.waitFor(() =>
-      expect(postMessageSpy).toHaveBeenCalledWith({
-        type: "clipboardImageResult",
-        requestId: "captured-request",
-        tabId: "session-a",
-        operationKind: "webview-captured",
-        outcome: "hit",
-        trigger: "\x16",
-      }),
-    );
-    expect(writeToSession).not.toHaveBeenCalled();
-    sm.dispose();
-  });
-
-  it("returns exact correlated preview hits and Windows-paste misses", async () => {
-    const ctx = createMockContext();
-    const sm = new SessionManager();
-    const vscode = await import("vscode");
-    const createSpy = vi.spyOn(vscode.window, "createWebviewPanel");
-    TerminalEditorProvider.createPanel(ctx, sm);
-    const panel = createSpy.mock.results[0].value;
-    const postMessageSpy = vi.spyOn(panel.webview, "postMessage");
-    clipboardImageSyncMocks.readImageFromOsClipboard.mockResolvedValue({ mimeType: "image/png", data: "cG5n" });
-
-    for (const handler of panel.__messageHandlers) {
       handler({ type: "requestClipboardImagePreview", requestId: "preview-request", tabId: "session-a" });
-    }
-    await vi.waitFor(() =>
-      expect(postMessageSpy).toHaveBeenCalledWith({
-        type: "clipboardImageResult",
-        requestId: "preview-request",
-        tabId: "session-a",
-        operationKind: "os-clipboard-preview",
-        outcome: "hit",
-        mimeType: "image/png",
-        data: "cG5n",
-      }),
-    );
-
-    for (const handler of panel.__messageHandlers) {
       handler({ type: "pasteOsClipboardImage", requestId: "windows-request", tabId: "session-a" });
     }
-    await vi.waitFor(() =>
-      expect(postMessageSpy).toHaveBeenCalledWith({
-        type: "clipboardImageResult",
-        requestId: "windows-request",
-        tabId: "session-a",
-        operationKind: "os-clipboard-paste",
-        outcome: "miss",
-      }),
-    );
+
+    expect(clipboardImageSyncMocks.handlePasteClipboardImage).not.toHaveBeenCalled();
+    expect(clipboardImageSyncMocks.readImageFromOsClipboard).not.toHaveBeenCalled();
+    expect(clipboardImageSyncMocks.handlePasteOsClipboardImage).not.toHaveBeenCalled();
+    expect(postMessageSpy).not.toHaveBeenCalled();
     sm.dispose();
   });
 

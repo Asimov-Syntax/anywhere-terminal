@@ -4,7 +4,6 @@
 // clipboard and signal the PTY. The host picks the PTY trigger — it knows both
 // the running CLI and its platform (see clipboardImageSync).
 
-import type { PasteClipboardImageMessage } from "../types/messages";
 import type { ClipboardImageGrantContext } from "./input/ClipboardImageRequestCoordinator";
 
 /** First image/* item from a paste event, if any. */
@@ -82,8 +81,6 @@ export function base64ToBlob(data: string, mimeType: string): Blob | null {
     return null;
   }
 }
-
-export type { PasteClipboardImageMessage };
 
 /**
  * Re-encode a non-PNG image as PNG. Every target CLI reads the OS clipboard as

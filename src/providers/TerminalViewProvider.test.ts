@@ -141,18 +141,11 @@ function createProviderWithClipboardQueue(sm: SessionManager, queue: ReturnType<
 // ─── correlated clipboard-image preparation ─────────────────────────
 
 describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
-  it("returns a captured-image hit to its origin without writing the session after async preparation", async () => {
+  it("rejects unleased preparation instead of running a clipboard operation", () => {
     const sm = new SessionManager();
-    const writeToSession = vi.spyOn(sm, "writeToSession");
     const provider = new TerminalViewProvider({ fsPath: "/mock/extension" } as vscode.Uri, sm, "sidebar");
     const { webviewView, messageHandlers, postMessageSpy } = createMockWebviewView();
     provider.resolveWebviewView(webviewView, {} as vscode.WebviewViewResolveContext, {} as vscode.CancellationToken);
-    let resolvePreparation!: (value: { trigger: string } | null) => void;
-    clipboardImageSyncMocks.handlePasteClipboardImage.mockReturnValue(
-      new Promise((resolve) => {
-        resolvePreparation = resolve;
-      }),
-    );
 
     messageHandlers[0]?.({
       type: "pasteClipboardImage",
@@ -161,50 +154,13 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
       mimeType: "image/png",
       data: "cG5n",
     });
-    expect(writeToSession).not.toHaveBeenCalled();
-
-    resolvePreparation({ trigger: "\x16" });
-    await vi.waitFor(() =>
-      expect(postMessageSpy).toHaveBeenCalledWith({
-        type: "clipboardImageResult",
-        requestId: "captured-request",
-        tabId: "session-a",
-        operationKind: "webview-captured",
-        outcome: "hit",
-        trigger: "\x16",
-      }),
-    );
-    expect(writeToSession).not.toHaveBeenCalled();
-    sm.dispose();
-  });
-
-  it("returns the exact correlated preview and Windows-paste miss results", async () => {
-    const sm = new SessionManager();
-    const provider = new TerminalViewProvider({ fsPath: "/mock/extension" } as vscode.Uri, sm, "sidebar");
-    const { webviewView, messageHandlers, postMessageSpy } = createMockWebviewView();
-    provider.resolveWebviewView(webviewView, {} as vscode.WebviewViewResolveContext, {} as vscode.CancellationToken);
-
     messageHandlers[0]?.({ type: "requestClipboardImagePreview", requestId: "preview-request", tabId: "session-a" });
-    await vi.waitFor(() =>
-      expect(postMessageSpy).toHaveBeenCalledWith({
-        type: "clipboardImageResult",
-        requestId: "preview-request",
-        tabId: "session-a",
-        operationKind: "os-clipboard-preview",
-        outcome: "miss",
-      }),
-    );
-
     messageHandlers[0]?.({ type: "pasteOsClipboardImage", requestId: "windows-request", tabId: "session-a" });
-    await vi.waitFor(() =>
-      expect(postMessageSpy).toHaveBeenCalledWith({
-        type: "clipboardImageResult",
-        requestId: "windows-request",
-        tabId: "session-a",
-        operationKind: "os-clipboard-paste",
-        outcome: "miss",
-      }),
-    );
+
+    expect(clipboardImageSyncMocks.handlePasteClipboardImage).not.toHaveBeenCalled();
+    expect(clipboardImageSyncMocks.readImageFromOsClipboard).not.toHaveBeenCalled();
+    expect(clipboardImageSyncMocks.handlePasteOsClipboardImage).not.toHaveBeenCalled();
+    expect(postMessageSpy).not.toHaveBeenCalled();
     sm.dispose();
   });
 
@@ -225,48 +181,6 @@ describe("TerminalViewProvider: correlated clipboard-image preparation", () => {
     expect(clipboardImageSyncMocks.readImageFromOsClipboard).not.toHaveBeenCalled();
     expect(clipboardImageSyncMocks.handlePasteOsClipboardImage).not.toHaveBeenCalled();
     expect(postMessageSpy).not.toHaveBeenCalled();
-    sm.dispose();
-  });
-
-  it("posts a late result only to the sidebar webview that originated its request", async () => {
-    const sm = new SessionManager();
-    const provider = new TerminalViewProvider({ fsPath: "/mock/extension" } as vscode.Uri, sm, "sidebar");
-    const first = createMockWebviewView();
-    provider.resolveWebviewView(
-      first.webviewView,
-      {} as vscode.WebviewViewResolveContext,
-      {} as vscode.CancellationToken,
-    );
-    let resolvePreparation!: (value: { trigger: string } | null) => void;
-    clipboardImageSyncMocks.handlePasteClipboardImage.mockReturnValue(
-      new Promise((resolve) => {
-        resolvePreparation = resolve;
-      }),
-    );
-
-    first.messageHandlers[0]?.({
-      type: "pasteClipboardImage",
-      requestId: "origin-request",
-      tabId: "session-a",
-      mimeType: "image/png",
-      data: "cG5n",
-    });
-    const replacement = createMockWebviewView();
-    provider.resolveWebviewView(
-      replacement.webviewView,
-      {} as vscode.WebviewViewResolveContext,
-      {} as vscode.CancellationToken,
-    );
-
-    resolvePreparation({ trigger: "\x16" });
-    await vi.waitFor(() =>
-      expect(first.postMessageSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "clipboardImageResult", requestId: "origin-request" }),
-      ),
-    );
-    expect(replacement.postMessageSpy).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: "clipboardImageResult" }),
-    );
     sm.dispose();
   });
 

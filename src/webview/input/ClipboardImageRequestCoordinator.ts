@@ -159,36 +159,6 @@ export class ClipboardImageRequestCoordinator {
     return requestId;
   }
 
-  /** Transitional convenience wrapper; production callers retain raw work and use request(). */
-  postCapturedImage(
-    request: { type: "pasteClipboardImage"; tabId: string; mimeType: string; data: string },
-    postMessage: (message: ClipboardImageClientMessage) => void,
-  ): string | null {
-    return this.request("webview-captured", request.tabId, postMessage, (grant) => {
-      grant.postPreparation({ type: request.type, mimeType: request.mimeType, data: request.data });
-    });
-  }
-
-  /** Transitional convenience wrapper; removed with the legacy protocol seam. */
-  postOsClipboardPreview(
-    request: { type: "requestClipboardImagePreview"; tabId: string },
-    postMessage: (message: ClipboardImageClientMessage) => void,
-  ): string | null {
-    return this.request("os-clipboard-preview", request.tabId, postMessage, (grant) => {
-      grant.postPreparation({ type: request.type });
-    });
-  }
-
-  /** Transitional convenience wrapper; removed with the legacy protocol seam. */
-  postOsClipboardPaste(
-    request: { type: "pasteOsClipboardImage"; tabId: string },
-    postMessage: (message: ClipboardImageClientMessage) => void,
-  ): string | null {
-    return this.request("os-clipboard-paste", request.tabId, postMessage, (grant) => {
-      grant.postPreparation({ type: request.type });
-    });
-  }
-
   handleAdmissionResult(message: ClipboardImageAdmissionResultMessage): void {
     const entry = this.pending.get(message.requestId);
     if (

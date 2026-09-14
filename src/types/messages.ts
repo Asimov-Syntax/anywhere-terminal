@@ -614,11 +614,8 @@ export interface PasteClipboardImageMessage {
   type: "pasteClipboardImage";
   /** Active pane session id (same as `InputMessage.tabId`). */
   tabId: string;
-  /**
-   * Correlates the preparation result with this request. Optional only while the
-   * legacy call sites are migrated in task 3_1; correlated senders always set it.
-   */
-  requestId?: string;
+  requestId: string;
+  hostLeaseId: ClipboardImageHostLeaseId;
   mimeType: string;
   /** Base64-encoded image bytes from the webview clipboard. */
   data: string;
@@ -634,8 +631,8 @@ export interface RequestClipboardImagePreviewMessage {
   type: "requestClipboardImagePreview";
   /** Active pane session id — echoed back so the reply routes to the right store. */
   tabId: string;
-  /** Optional only while the legacy call site is migrated in task 3_1. */
-  requestId?: string;
+  requestId: string;
+  hostLeaseId: ClipboardImageHostLeaseId;
 }
 
 /**
@@ -647,20 +644,17 @@ export interface PasteOsClipboardImageMessage {
   type: "pasteOsClipboardImage";
   /** Active pane session id — echoed back so the reply routes to the right store. */
   tabId: string;
-  /** Optional only while the legacy call site is migrated in task 3_1. */
-  requestId?: string;
+  requestId: string;
+  hostLeaseId: ClipboardImageHostLeaseId;
 }
 
-/** A correlated clipboard-image request has a non-empty request id. */
+/** A correlated clipboard-image preparation carries its host-issued lease. */
 export type CorrelatedClipboardImageRequestMessage =
-  | (PasteClipboardImageMessage & { requestId: string })
-  | (RequestClipboardImagePreviewMessage & { requestId: string })
-  | (PasteOsClipboardImageMessage & { requestId: string });
+  | PasteClipboardImageMessage
+  | RequestClipboardImagePreviewMessage
+  | PasteOsClipboardImageMessage;
 
-/** Operation-specific preparation carrying the host lease returned by admission. */
-export type ClipboardImagePrepareMessage = CorrelatedClipboardImageRequestMessage & {
-  hostLeaseId: ClipboardImageHostLeaseId;
-};
+export type ClipboardImagePrepareMessage = CorrelatedClipboardImageRequestMessage;
 
 interface ClipboardImageResultBase {
   type: "clipboardImageResult";
@@ -709,24 +703,6 @@ export type ClipboardImageResultMessage =
 export type LeasedClipboardImageResultMessage = ClipboardImageResultMessage & {
   hostLeaseId: ClipboardImageHostLeaseId;
 };
-
-/**
- * Legacy uncorrelated replies remain in the union until task 3_1 removes their
- * router paths. They must never be used to commit correlated effects.
- */
-export interface OsClipboardPasteMissMessage {
-  type: "osClipboardPasteMiss";
-  tabId: string;
-}
-
-/** Legacy uncorrelated preview reply; see `ClipboardImageResultMessage`. */
-export interface ClipboardImagePreviewMessage {
-  type: "clipboardImagePreview";
-  tabId: string;
-  mimeType: string;
-  /** Base64-encoded image bytes read from the OS clipboard by the host; "" on miss. */
-  data: string;
-}
 
 export interface RequestSubagentPreviewMessage {
   type: "requestSubagentPreview";
@@ -1964,9 +1940,7 @@ export type WebViewToExtensionMessage =
   | RequestVaultContextCwdMessage
   | RequestSubagentPreviewMessage
   | ClipboardImageAdmissionMessage
-  | PasteClipboardImageMessage
-  | RequestClipboardImagePreviewMessage
-  | PasteOsClipboardImageMessage
+  | ClipboardImagePrepareMessage
   | ClipboardImageSettlementMessage
   | RequestWorktreeTreeMessage
   | RequestWorktreeSubagentsMessage
@@ -3227,9 +3201,7 @@ export type ExtensionToWebViewMessage =
   | SubagentPreviewResponseMessage
   | ClipboardImageAdmissionResultMessage
   | ClipboardImageGrantMessage
-  | ClipboardImageResultMessage
-  | ClipboardImagePreviewMessage
-  | OsClipboardPasteMissMessage
+  | LeasedClipboardImageResultMessage
   | OpenVaultMessage
   | AgentActivityStatusMessage
   | WorktreeTreeResponseMessage

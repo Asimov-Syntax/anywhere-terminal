@@ -14,6 +14,8 @@ import type {
   BranchDeleteOffer,
   BranchDeleteRequest,
   BranchNameVerdict,
+  ClipboardImagePrepareMessage,
+  ClipboardImageSettlementMessage,
   DestinationDisposition,
   ExtensionToWebViewMessage,
   ProvisionEntry,
@@ -26,6 +28,7 @@ import type {
   ProvisionStepOutcome,
   ProvisionStepResult,
   ResolvedMode,
+  WebViewToExtensionMessage,
   WorktreeAfterCreate,
   WorktreeCopyFileAskMessage,
   WorktreeCreateMode,
@@ -632,6 +635,64 @@ const problemWithAnInventedReason: ProvisionProblem = {
   detail: "held elsewhere",
 };
 
+// --- Clipboard-image preparation and result always carry correlation ----------
+
+const leasedCapturedPreparation: ClipboardImagePrepareMessage = {
+  type: "pasteClipboardImage",
+  requestId: "request-1",
+  hostLeaseId: "lease-1",
+  tabId: "pane-1",
+  mimeType: "image/png",
+  data: "cG5n",
+};
+const leasedPreparationInUnion: WebViewToExtensionMessage = leasedCapturedPreparation;
+
+// @ts-expect-error a production preparation cannot omit its request identity
+const capturedPreparationWithoutRequest: WebViewToExtensionMessage = {
+  type: "pasteClipboardImage",
+  hostLeaseId: "lease-1",
+  tabId: "pane-1",
+  mimeType: "image/png",
+  data: "cG5n",
+};
+
+// @ts-expect-error a production preparation cannot omit the host-issued lease
+const previewPreparationWithoutLease: WebViewToExtensionMessage = {
+  type: "requestClipboardImagePreview",
+  requestId: "request-1",
+  tabId: "pane-1",
+};
+
+const leasedSettlement: ClipboardImageSettlementMessage = {
+  type: "clipboardImageSettlement",
+  requestId: "request-1",
+  hostLeaseId: "lease-1",
+  tabId: "pane-1",
+  operationKind: "webview-captured",
+  disposition: "commit",
+};
+const leasedSettlementInUnion: WebViewToExtensionMessage = leasedSettlement;
+
+const leasedResultInUnion: ExtensionToWebViewMessage = {
+  type: "clipboardImageResult",
+  requestId: "request-1",
+  hostLeaseId: "lease-1",
+  tabId: "pane-1",
+  operationKind: "webview-captured",
+  outcome: "hit",
+  trigger: "\\x1b[200~",
+};
+
+// @ts-expect-error a production result cannot omit the host-issued lease
+const resultWithoutLease: ExtensionToWebViewMessage = {
+  type: "clipboardImageResult",
+  requestId: "request-1",
+  tabId: "pane-1",
+  operationKind: "webview-captured",
+  outcome: "hit",
+  trigger: "\\x1b[200~",
+};
+
 describe("the wire contract", () => {
   it("is judged by pnpm run check-types, not by this assertion", () => {
     // The suite exists so the file is a valid Vitest module; the proofs above
@@ -723,5 +784,9 @@ describe("the wire contract", () => {
     expect(refusedBranch.ok).toBe(false);
     expect(acceptedBranch.ok).toBe(true);
     expect([acceptedBranchWithAReason, refusedBranchWithNoReason]).toHaveLength(2);
+    expect(
+      [leasedPreparationInUnion, leasedSettlementInUnion, leasedResultInUnion].map((message) => message.type),
+    ).toEqual(["pasteClipboardImage", "clipboardImageSettlement", "clipboardImageResult"]);
+    expect([capturedPreparationWithoutRequest, previewPreparationWithoutLease, resultWithoutLease]).toHaveLength(3);
   });
 });
