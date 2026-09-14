@@ -28,6 +28,7 @@ function fileExtensionForMime(mimeType: string): string {
 }
 
 export const CLIPBOARD_PROCESS_TIMEOUT_MS = 2_000;
+const MAX_PASTE_IMAGE_BASE64_CHARS = 4 * Math.ceil(MAX_PASTE_IMAGE_BYTES / 3);
 
 function writeClipboardWithProcess(
   command: "wl-copy" | "xclip",
@@ -271,8 +272,13 @@ async function readDarwinClipboardPngf(signal?: AbortSignal): Promise<Buffer | n
       ],
       { timeout: 2000, signal },
     );
-    const data = await fs.readFile(tmpPath);
-    return data.length > 0 ? data : null;
+    signal?.throwIfAborted();
+    const bytes = await readFileBytesBounded(tmpPath, MAX_PASTE_IMAGE_BYTES + 1);
+    signal?.throwIfAborted();
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_PASTE_IMAGE_BYTES) {
+      return null;
+    }
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   } catch {
     // No image on the clipboard, or osascript unavailable.
     return null;
@@ -335,8 +341,13 @@ async function readWindowsClipboardImage(signal?: AbortSignal): Promise<Buffer |
       timeout: 5000,
       signal,
     });
-    const data = await fs.readFile(tmpPath);
-    return data.length > 0 ? data : null;
+    signal?.throwIfAborted();
+    const bytes = await readFileBytesBounded(tmpPath, MAX_PASTE_IMAGE_BYTES + 1);
+    signal?.throwIfAborted();
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_PASTE_IMAGE_BYTES) {
+      return null;
+    }
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   } catch {
     return null;
   } finally {
@@ -439,12 +450,12 @@ export async function handlePasteClipboardImage(
   context: PasteClipboardImageContext = {},
 ): Promise<PreparedClipboardImage | null> {
   const { tabId, data } = payload;
-  if (!tabId || !data) {
+  if (!tabId || !data || data.length > MAX_PASTE_IMAGE_BASE64_CHARS) {
     return null;
   }
 
   const trimmed = data.trim();
-  if (!trimmed || !/^[A-Za-z0-9+/]*={0,2}$/.test(trimmed)) {
+  if (!trimmed || trimmed.length > MAX_PASTE_IMAGE_BASE64_CHARS || !/^[A-Za-z0-9+/]*={0,2}$/.test(trimmed)) {
     return null;
   }
 

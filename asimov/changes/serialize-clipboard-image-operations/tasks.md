@@ -141,7 +141,7 @@
 
 ## 8. Close review round 3
 
-- [ ] 8_1 Enforce image bounds before allocation and transport
+- [x] 8_1 Enforce image bounds before allocation and transport — verified: pnpm run check-types && pnpm exec vitest run src/providers/clipboardImageSync.test.ts src/providers/readBytesBounded.test.ts src/webview/imagePasteBridge.test.ts src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: 7_1
   - **Refs**: .reviews/round-3.md#{F006,F007}; specs/input-handler/spec.md#{clipboard-image-grant-before-payload,clipboard-image-result-validation,clipboard-image-physical-preparation-revocation}; design.md D4, design.md D7; design.md OBL-2, design.md OBL-4, design.md OBL-7
   - **Boundary**: No pixel-dimension limit, image-format change, queue-capacity change, new clipboard flow, F008 client-work registry, or F004 provider API migration.

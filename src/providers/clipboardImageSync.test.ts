@@ -11,7 +11,6 @@ import {
 const mocks = vi.hoisted(() => ({
   execFile: vi.fn(),
   spawn: vi.fn(),
-  readFile: vi.fn(),
   readFileBytesBounded: vi.fn(),
   stat: vi.fn(),
   mkdtemp: vi.fn(),
@@ -24,7 +23,6 @@ vi.mock("./readBytesBounded", () => ({ readFileBytesBounded: mocks.readFileBytes
 vi.mock("node:fs/promises", () => ({
   mkdtemp: mocks.mkdtemp,
   writeFile: mocks.writeFile,
-  readFile: mocks.readFile,
   stat: mocks.stat,
   rm: mocks.rm,
 }));
@@ -35,7 +33,6 @@ beforeEach(() => {
   mocks.mkdtemp.mockResolvedValue("/tmp/awt-test");
   mocks.writeFile.mockResolvedValue(undefined);
   mocks.rm.mockResolvedValue(undefined);
-  mocks.readFile.mockResolvedValue(Buffer.alloc(0));
   mocks.readFileBytesBounded.mockResolvedValue(new Uint8Array());
   mocks.stat.mockResolvedValue({ isFile: () => true });
   mocks.execFile.mockImplementation((...args: unknown[]) => {
@@ -45,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -212,6 +210,18 @@ describe("handlePasteClipboardImage", () => {
     await expect(handlePasteClipboardImage({ tabId: "", mimeType: "image/png", data: "" })).resolves.toBeNull();
   });
 
+  it("rejects encoded image data above the cap before base64 decode", async () => {
+    const oversized = "A".repeat(4 * Math.ceil(MAX_PASTE_IMAGE_BYTES / 3) + 4);
+    const bufferFrom = vi.spyOn(Buffer, "from");
+
+    await expect(
+      handlePasteClipboardImage({ tabId: "session-a", mimeType: "image/png", data: oversized }),
+    ).resolves.toBeNull();
+    expect(bufferFrom).not.toHaveBeenCalled();
+    expect(mocks.writeFile).not.toHaveBeenCalled();
+    bufferFrom.mockRestore();
+  });
+
   it("returns no preparation when decoded image bytes exceed the 20 MiB cap", async () => {
     const oversized = Buffer.alloc(MAX_PASTE_IMAGE_BYTES + 1).toString("base64");
 
@@ -245,11 +255,12 @@ describe("readImageFromOsClipboard", () => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(null, { stdout: "", stderr: "" });
     });
-    mocks.readFile.mockResolvedValue(png);
+    mocks.readFileBytesBounded.mockResolvedValue(png);
 
     const result = await readImageFromOsClipboard();
 
     expect(result).toEqual({ mimeType: "image/png", data: png.toString("base64") });
+    expect(mocks.readFileBytesBounded).toHaveBeenCalledWith("/tmp/awt-test/clip.png", MAX_PASTE_IMAGE_BYTES + 1);
     // execFile(cmd, args, opts, cb) — binary is the first positional arg.
     expect(mocks.execFile.mock.calls[0]?.[0]).toBe("powershell.exe");
     const argv = mocks.execFile.mock.calls[0]?.[1] as string[];
@@ -266,13 +277,41 @@ describe("readImageFromOsClipboard", () => {
     expect(await readImageFromOsClipboard()).toBeNull();
   });
 
+  it("keeps an aborted generated-PNG read pending until the bounded read settles", async () => {
+    setPlatform("win32");
+    mocks.execFile.mockImplementation((...args: unknown[]) => {
+      const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
+      cb(null, { stdout: "", stderr: "" });
+    });
+    let finishRead!: (value: Uint8Array) => void;
+    mocks.readFileBytesBounded.mockReturnValue(
+      new Promise<Uint8Array>((resolve) => {
+        finishRead = resolve;
+      }),
+    );
+    const abort = new AbortController();
+    const read = readImageFromOsClipboard(abort.signal);
+    await vi.waitFor(() => expect(mocks.readFileBytesBounded).toHaveBeenCalledOnce());
+    let resolved = false;
+    void read.then(() => {
+      resolved = true;
+    });
+
+    abort.abort();
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    finishRead(new Uint8Array([1]));
+    await expect(read).resolves.toBeNull();
+  });
+
   it("returns null when host-read clipboard bytes exceed the 20 MiB cap", async () => {
     setPlatform("win32");
     mocks.execFile.mockImplementation((...args: unknown[]) => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(null, { stdout: "", stderr: "" });
     });
-    mocks.readFile.mockResolvedValue(Buffer.alloc(MAX_PASTE_IMAGE_BYTES + 1));
+    mocks.readFileBytesBounded.mockResolvedValue(Buffer.alloc(MAX_PASTE_IMAGE_BYTES + 1));
 
     await expect(readImageFromOsClipboard()).resolves.toBeNull();
   });
@@ -377,12 +416,13 @@ describe("readImageFromOsClipboard", () => {
         cb(null, { stdout: "", stderr: "" });
       }
     });
-    mocks.readFile.mockResolvedValue(png);
+    mocks.readFileBytesBounded.mockResolvedValue(png);
 
     const result = await readImageFromOsClipboard();
 
     expect(coerced).toBe(true);
     expect(result).toEqual({ mimeType: "image/png", data: png.toString("base64") });
+    expect(mocks.readFileBytesBounded).toHaveBeenCalledWith("/tmp/awt-test/clip.png", MAX_PASTE_IMAGE_BYTES + 1);
   });
 
   it("resolves to null (never rejects) when the temp dir can't be created", async () => {
@@ -417,7 +457,7 @@ describe("handlePasteOsClipboardImage", () => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(null, { stdout: "", stderr: "" });
     });
-    mocks.readFile.mockResolvedValue(png);
+    mocks.readFileBytesBounded.mockResolvedValue(png);
 
     await expect(handlePasteOsClipboardImage("session-a", { agentKind: "claude", platform: "win32" })).resolves.toEqual(
       { mimeType: "image/png", data: png.toString("base64"), trigger: ALT_V_PASTE },

@@ -4,6 +4,7 @@
 // clipboard and signal the PTY. The host picks the PTY trigger — it knows both
 // the running CLI and its platform (see clipboardImageSync).
 
+import { MAX_PASTE_IMAGE_BYTES } from "../shared/imagePasteTrigger";
 import type { ClipboardImageGrantContext } from "./input/ClipboardImageRequestCoordinator";
 
 /** First image/* item from a paste event, if any. */
@@ -127,7 +128,7 @@ export async function forwardImagePaste(
     return false;
   }
   const png = await ensurePngBlob(blob);
-  if (isModalActive() || !grant.isCurrent()) {
+  if (png.size === 0 || png.size > MAX_PASTE_IMAGE_BYTES || isModalActive() || !grant.isCurrent()) {
     grant.settle("drop");
     return false;
   }

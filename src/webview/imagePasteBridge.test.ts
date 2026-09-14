@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_PASTE_IMAGE_BYTES } from "../shared/imagePasteTrigger";
 import {
   base64ToBlob,
   blobToBase64,
@@ -10,6 +11,10 @@ import {
   isPasteShortcut,
   shouldHostReadOsClipboardImage,
 } from "./imagePasteBridge";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("extractImageBlobFromClipboardItems", () => {
   it("returns the first image/* item as a File", () => {
@@ -140,6 +145,51 @@ describe("forwardImagePaste", () => {
     expect(typeof preparation.data).toBe("string");
     expect(preparation.data.length).toBeGreaterThan(0);
     expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("drops an oversized normalized PNG before encoding or preparation", async () => {
+    const postPreparation = vi.fn((_preparation: unknown) => true);
+    const settle = vi.fn(() => true);
+    const arrayBuffer = vi.fn();
+    const oversizedPng = {
+      type: "image/png",
+      size: MAX_PASTE_IMAGE_BYTES + 1,
+      arrayBuffer,
+    } as unknown as Blob;
+    const bitmap = { width: 1, height: 1, close: vi.fn() };
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => bitmap),
+    );
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext(): { drawImage(): void } {
+          return { drawImage: vi.fn() };
+        }
+
+        convertToBlob(): Promise<Blob> {
+          return Promise.resolve(oversizedPng);
+        }
+      },
+    );
+    const source = new File([new Uint8Array([1])], "shot.jpg", { type: "image/jpeg" });
+
+    await expect(
+      forwardImagePaste(source, {
+        requestId: "captured-request",
+        hostLeaseId: "host-lease",
+        tabId: "pane-1",
+        operationKind: "webview-captured",
+        isCurrent: () => true,
+        postPreparation,
+        settle,
+      }),
+    ).resolves.toBe(false);
+
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(postPreparation).not.toHaveBeenCalled();
+    expect(settle).toHaveBeenCalledWith("drop");
   });
 
   it("drops stale granted work without encoding or posting a preparation", async () => {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_PASTE_IMAGE_BYTES } from "../../shared/imagePasteTrigger";
 import type { ClipboardImageOperationKind, LeasedClipboardImageResultMessage } from "../../types/messages";
 import { ClipboardImageRequestCoordinator } from "./ClipboardImageRequestCoordinator";
 import { createClipboardImageResultHandler, createTerminalCaptureAdapters } from "./TerminalCaptureOwnership";
@@ -141,6 +142,7 @@ afterEach(() => {
   }
   document.body.replaceChildren();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -463,13 +465,12 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
 
     acceptAndGrant(harness.coordinator, "captured-request", "split-pane", "webview-captured", "captured-lease");
     await Promise.resolve();
-    expect(harness.addImage).toHaveBeenCalledWith(file);
+    expect(harness.addImage).not.toHaveBeenCalled();
     expect(arrayBuffer).toHaveBeenCalledOnce();
     expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "pasteClipboardImage" }));
 
     encoding.resolve(new TextEncoder().encode("image").buffer);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(harness.addImage).toHaveBeenCalledWith(file));
     expect(harness.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "pasteClipboardImage",
@@ -477,6 +478,49 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
         hostLeaseId: "captured-lease",
         tabId: "split-pane",
       }),
+    );
+  });
+
+  it("does not cache a captured image whose normalized PNG exceeds the cap", async () => {
+    const harness = createHarness({}, ["captured-request"]);
+    const target = document.createElement("button");
+    document.body.append(target);
+    const oversizedPng = {
+      type: "image/png",
+      size: MAX_PASTE_IMAGE_BYTES + 1,
+      arrayBuffer: vi.fn(),
+    } as unknown as Blob;
+    const bitmap = { width: 1, height: 1, close: vi.fn() };
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => bitmap),
+    );
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext(): { drawImage(): void } {
+          return { drawImage: vi.fn() };
+        }
+
+        convertToBlob(): Promise<Blob> {
+          return Promise.resolve(oversizedPng);
+        }
+      },
+    );
+    const file = new File([new Uint8Array([1])], "shot.jpg", { type: "image/jpeg" });
+
+    dispatchPaste(target, imageData(file));
+    acceptAndGrant(harness.coordinator, "captured-request", "split-pane", "webview-captured", "captured-lease");
+    await vi.waitFor(() =>
+      expect(harness.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
+      ),
+    );
+
+    expect(harness.addImage).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "pasteClipboardImage" }));
+    expect(harness.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
     );
   });
 

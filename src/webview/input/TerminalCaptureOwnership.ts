@@ -182,8 +182,9 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
         grant.settle("drop");
         return;
       }
-      options.getPastedImageStore(targetId)?.add(blob);
-      await forwardImagePaste(blob, grant, captureIsDenied);
+      if (await forwardImagePaste(blob, grant, captureIsDenied)) {
+        options.getPastedImageStore(targetId)?.add(blob);
+      }
     });
   };
 
@@ -312,12 +313,14 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
             grant.settle("drop");
             return;
           }
-          options.getPastedImageStore(targetId)?.add(file);
           if (nativeDelivers) {
+            options.getPastedImageStore(targetId)?.add(file);
             grant.settle("complete");
             return;
           }
-          await forwardImagePaste(file, grant, captureIsDenied);
+          if (await forwardImagePaste(file, grant, captureIsDenied)) {
+            options.getPastedImageStore(targetId)?.add(file);
+          }
         },
         () => {
           if (pasteProbeRequestId === requestId) {
