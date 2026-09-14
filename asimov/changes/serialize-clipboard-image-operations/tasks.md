@@ -2,7 +2,7 @@
 
 ## 1. Own the host queue and terminal authority
 
-- [ ] 1_1 Serialize grants, delivery, preparation, and settlement
+- [x] 1_1 Serialize grants, delivery, preparation, and settlement — verified: pnpm exec vitest run src/providers/ClipboardImageOperationQueue.test.ts && pnpm exec vitest run src/test/invariants/sourceBytes.test.ts exit 0
   - **Deps**: none
   - **Refs**: specs/input-handler/spec.md#{clipboard-image-operation-serialization, clipboard-image-delivery, clipboard-image-commit-association, clipboard-image-atomic-settlement}; design.md D1, design.md D2, design.md D3; design.md OBL-1, design.md OBL-5
   - **Boundary**: No provider construction, session authority, OS clipboard helper, webview payload, cache, modal, or generic input changes.

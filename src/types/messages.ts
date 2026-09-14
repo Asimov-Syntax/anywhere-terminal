@@ -558,6 +558,57 @@ export interface RequestVaultContextCwdMessage {
 /** The three host-prepared clipboard-image operations. */
 export type ClipboardImageOperationKind = "webview-captured" | "os-clipboard-preview" | "os-clipboard-paste";
 
+/** Opaque authority minted by the extension host for one admitted operation. */
+export type ClipboardImageHostLeaseId = string;
+
+/** Metadata-only request for admission to the activation-scoped image queue. */
+export interface ClipboardImageAdmissionMessage {
+  type: "clipboardImageAdmission";
+  requestId: string;
+  tabId: string;
+  operationKind: ClipboardImageOperationKind;
+}
+
+/** Host admission answer. A busy answer deliberately carries no lease authority. */
+export type ClipboardImageAdmissionResultMessage =
+  | {
+      type: "clipboardImageAdmissionResult";
+      status: "accepted";
+      requestId: string;
+      hostLeaseId: ClipboardImageHostLeaseId;
+      tabId: string;
+      operationKind: ClipboardImageOperationKind;
+    }
+  | {
+      type: "clipboardImageAdmissionResult";
+      status: "busy";
+      requestId: string;
+      tabId: string;
+      operationKind: ClipboardImageOperationKind;
+    };
+
+/** The FIFO head may begin its operation-specific preparation. */
+export interface ClipboardImageGrantMessage {
+  type: "clipboardImageGrant";
+  requestId: string;
+  hostLeaseId: ClipboardImageHostLeaseId;
+  tabId: string;
+  operationKind: ClipboardImageOperationKind;
+}
+
+/** The only webview-selected outcomes; terminal bytes never travel in settlement. */
+export type ClipboardImageSettlementDisposition = "commit" | "complete" | "drop";
+
+/** Webview settlement for the currently granted or delivered operation. */
+export interface ClipboardImageSettlementMessage {
+  type: "clipboardImageSettlement";
+  requestId: string;
+  hostLeaseId: ClipboardImageHostLeaseId;
+  tabId: string;
+  operationKind: ClipboardImageOperationKind;
+  disposition: ClipboardImageSettlementDisposition;
+}
+
 /** Webview captured an image paste; host mirrors it to the OS clipboard then signals the PTY. */
 export interface PasteClipboardImageMessage {
   type: "pasteClipboardImage";
@@ -606,6 +657,11 @@ export type CorrelatedClipboardImageRequestMessage =
   | (RequestClipboardImagePreviewMessage & { requestId: string })
   | (PasteOsClipboardImageMessage & { requestId: string });
 
+/** Operation-specific preparation carrying the host lease returned by admission. */
+export type ClipboardImagePrepareMessage = CorrelatedClipboardImageRequestMessage & {
+  hostLeaseId: ClipboardImageHostLeaseId;
+};
+
 interface ClipboardImageResultBase {
   type: "clipboardImageResult";
   requestId: string;
@@ -648,6 +704,11 @@ export type ClipboardImageResultMessage =
       operationKind: "os-clipboard-paste";
       outcome: "miss";
     });
+
+/** Correlated result whose authority is the host lease, not its reusable request id. */
+export type LeasedClipboardImageResultMessage = ClipboardImageResultMessage & {
+  hostLeaseId: ClipboardImageHostLeaseId;
+};
 
 /**
  * Legacy uncorrelated replies remain in the union until task 3_1 removes their
@@ -1902,9 +1963,11 @@ export type WebViewToExtensionMessage =
   | VaultWatchSessionMessage
   | RequestVaultContextCwdMessage
   | RequestSubagentPreviewMessage
+  | ClipboardImageAdmissionMessage
   | PasteClipboardImageMessage
   | RequestClipboardImagePreviewMessage
   | PasteOsClipboardImageMessage
+  | ClipboardImageSettlementMessage
   | RequestWorktreeTreeMessage
   | RequestWorktreeSubagentsMessage
   | WorktreeOpenFolderMessage
@@ -3162,6 +3225,8 @@ export type ExtensionToWebViewMessage =
   | VaultLaunchTargetsMessage
   | VaultContextCwdMessage
   | SubagentPreviewResponseMessage
+  | ClipboardImageAdmissionResultMessage
+  | ClipboardImageGrantMessage
   | ClipboardImageResultMessage
   | ClipboardImagePreviewMessage
   | OsClipboardPasteMissMessage
