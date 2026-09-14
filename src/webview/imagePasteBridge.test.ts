@@ -10,6 +10,7 @@ import {
   isPasteShortcut,
   shouldHostReadOsClipboardImage,
 } from "./imagePasteBridge";
+import { ClipboardImageRequestCoordinator } from "./input/ClipboardImageRequestCoordinator";
 
 describe("extractImageBlobFromClipboardItems", () => {
   it("returns the first image/* item as a File", () => {
@@ -130,6 +131,18 @@ describe("forwardImagePaste", () => {
     expect(msg).not.toHaveProperty("trigger");
     expect(typeof msg.data).toBe("string");
     expect(msg.data.length).toBeGreaterThan(0);
+  });
+
+  it("serializes a coordinator-created request id with the captured-image request", async () => {
+    const postMessage = vi.fn();
+    const coordinator = new ClipboardImageRequestCoordinator({ idFactory: () => "captured-request" });
+    const blob = new File([new Uint8Array([0x89, 0x50])], "shot.png", { type: "image/png" });
+
+    await forwardImagePaste(blob, "pane-1", postMessage, () => false, coordinator);
+
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "pasteClipboardImage", tabId: "pane-1", requestId: "captured-request" }),
+    );
   });
 });
 

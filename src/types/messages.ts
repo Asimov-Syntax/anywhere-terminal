@@ -555,11 +555,19 @@ export interface RequestVaultContextCwdMessage {
  * `subagentPreviewResponse` echoing `requestId`. See:
  * asimov/changes/preview-subagent-popup/design.md D3.
  */
+/** The three host-prepared clipboard-image operations. */
+export type ClipboardImageOperationKind = "webview-captured" | "os-clipboard-preview" | "os-clipboard-paste";
+
 /** Webview captured an image paste; host mirrors it to the OS clipboard then signals the PTY. */
 export interface PasteClipboardImageMessage {
   type: "pasteClipboardImage";
   /** Active pane session id (same as `InputMessage.tabId`). */
   tabId: string;
+  /**
+   * Correlates the preparation result with this request. Optional only while the
+   * legacy call sites are migrated in task 3_1; correlated senders always set it.
+   */
+  requestId?: string;
   mimeType: string;
   /** Base64-encoded image bytes from the webview clipboard. */
   data: string;
@@ -569,37 +577,88 @@ export interface PasteClipboardImageMessage {
  * Webview → host: read the current OS clipboard image so the webview can cache
  * it for hover preview. Used for macOS Ctrl+V into OpenCode/Codex, where the CLI
  * reads the pasteboard natively but the webview Clipboard API can't see the
- * image (non-web format) — only the host can. The host always replies with
- * `clipboardImagePreview`; its `data` is "" when the clipboard holds no image.
+ * image (non-web format) — only the host can.
  */
 export interface RequestClipboardImagePreviewMessage {
   type: "requestClipboardImagePreview";
   /** Active pane session id — echoed back so the reply routes to the right store. */
   tabId: string;
+  /** Optional only while the legacy call site is migrated in task 3_1. */
+  requestId?: string;
 }
 
 /**
  * Webview → host: Windows-only empty paste event (no `image/*`, no plain text)
  * where the OS clipboard may still hold DIB/CF_BITMAP. The host reads the OS
- * clipboard and emits the PTY trigger on hit; replies with `clipboardImagePreview`
- * (cache) or `osClipboardPasteMiss` (no-op — text never uses this path).
+ * clipboard and returns its preparation result to the originating webview.
  */
 export interface PasteOsClipboardImageMessage {
   type: "pasteOsClipboardImage";
   /** Active pane session id — echoed back so the reply routes to the right store. */
   tabId: string;
+  /** Optional only while the legacy call site is migrated in task 3_1. */
+  requestId?: string;
+}
+
+/** A correlated clipboard-image request has a non-empty request id. */
+export type CorrelatedClipboardImageRequestMessage =
+  | (PasteClipboardImageMessage & { requestId: string })
+  | (RequestClipboardImagePreviewMessage & { requestId: string })
+  | (PasteOsClipboardImageMessage & { requestId: string });
+
+interface ClipboardImageResultBase {
+  type: "clipboardImageResult";
+  requestId: string;
+  tabId: string;
 }
 
 /**
- * Host → webview: OS clipboard held no image after a `pasteOsClipboardImage`
- * request. Text paste is never deferred to this message (native paste path).
+ * The single correlated result protocol for all clipboard-image operations.
+ * `trigger` remains host-selected; returned data is never retained by the
+ * correlation coordinator.
+ */
+export type ClipboardImageResultMessage =
+  | (ClipboardImageResultBase & {
+      operationKind: "webview-captured";
+      outcome: "hit";
+      trigger: string;
+    })
+  | (ClipboardImageResultBase & {
+      operationKind: "webview-captured";
+      outcome: "miss";
+    })
+  | (ClipboardImageResultBase & {
+      operationKind: "os-clipboard-preview";
+      outcome: "hit";
+      mimeType: string;
+      data: string;
+    })
+  | (ClipboardImageResultBase & {
+      operationKind: "os-clipboard-preview";
+      outcome: "miss";
+    })
+  | (ClipboardImageResultBase & {
+      operationKind: "os-clipboard-paste";
+      outcome: "hit";
+      mimeType: string;
+      data: string;
+      trigger: string;
+    })
+  | (ClipboardImageResultBase & {
+      operationKind: "os-clipboard-paste";
+      outcome: "miss";
+    });
+
+/**
+ * Legacy uncorrelated replies remain in the union until task 3_1 removes their
+ * router paths. They must never be used to commit correlated effects.
  */
 export interface OsClipboardPasteMissMessage {
   type: "osClipboardPasteMiss";
   tabId: string;
 }
 
-/** Host → webview: OS clipboard image bytes for the preview cache (reply to the above). */
+/** Legacy uncorrelated preview reply; see `ClipboardImageResultMessage`. */
 export interface ClipboardImagePreviewMessage {
   type: "clipboardImagePreview";
   tabId: string;
@@ -3103,6 +3162,7 @@ export type ExtensionToWebViewMessage =
   | VaultLaunchTargetsMessage
   | VaultContextCwdMessage
   | SubagentPreviewResponseMessage
+  | ClipboardImageResultMessage
   | ClipboardImagePreviewMessage
   | OsClipboardPasteMissMessage
   | OpenVaultMessage

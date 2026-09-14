@@ -5,6 +5,7 @@
 // the running CLI and its platform (see clipboardImageSync).
 
 import type { PasteClipboardImageMessage } from "../types/messages";
+import type { ClipboardImageRequestCoordinator } from "./input/ClipboardImageRequestCoordinator";
 
 /** First image/* item from a paste event, if any. */
 export function extractImageBlobFromClipboardItems(items: DataTransferItemList): File | null {
@@ -124,6 +125,7 @@ export async function forwardImagePaste(
   tabId: string,
   postMessage: (msg: PasteClipboardImageMessage) => void,
   isModalActive: () => boolean = () => false,
+  coordinator?: ClipboardImageRequestCoordinator,
 ): Promise<void> {
   if (isModalActive()) {
     return;
@@ -136,12 +138,17 @@ export async function forwardImagePaste(
   if (isModalActive()) {
     return;
   }
-  postMessage({
-    type: "pasteClipboardImage",
+  const request = {
+    type: "pasteClipboardImage" as const,
     tabId,
     mimeType: png.type || "image/png",
     data,
-  });
+  };
+  if (coordinator) {
+    coordinator.postCapturedImage(request, postMessage);
+    return;
+  }
+  postMessage(request);
 }
 
 /** Dedup window so keydown async probe + paste handler don't double-fire. */

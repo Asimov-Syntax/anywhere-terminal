@@ -2,7 +2,7 @@
 
 ## 1. Establish correlated clipboard-image results
 
-- [ ] 1_1 Own the complete bounded request state machine
+- [x] 1_1 Own the complete bounded request state machine — verified: pnpm exec vitest run src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/imagePasteBridge.test.ts exit 0
   - **Deps**: none
   - **Refs**: specs/input-handler/spec.md#correlated-clipboard-image-result; design.md D2, design.md D3; design.md OBL-3, design.md OBL-5
   - **Boundary**: No OS clipboard access, provider dispatch, cache mutation, or terminal input.

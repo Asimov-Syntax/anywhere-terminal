@@ -41,3 +41,4 @@ Delivery order: build and independently review this change, return its evidence 
 Residual boundary: an OS clipboard primitive already started may settle and generic host delivery may occur after the linearized modal-free `input` post; strict physical veto is outside the user-selected guarantee.
 Plan attack: oracle BLOCK B1–B4 accepted — ledger evidence, legacy replies, correlation lifecycle and production-boundary witness revised; WARN W1–W3 and S1 accepted — timeout premise corrected, linearization explicitly approved, payload caps and Windows cache-failure ordering funded.
 Oracle disposition: OBL-1 through OBL-5 remain unresolved until target code and the declared production witnesses exist; no planned test is treated as present evidence.
+Build baseline: approved plan commit `d8131219`; no production drift from `Planned at` (`df9f5c90`) before task 1_1.
