@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: type check / lint / test observed passing — `check-types` exit 0; `biome check src` exit 0 with 7 warnings; `test:unit` 341 files / 8,238 tests passed
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -49,4 +49,5 @@ Residuals: a read-only browser Clipboard API Promise may finish after logical ex
 Final plan attack: APPROVE — OBL-1 through OBL-9 supported; targeted re-check accepted child-close join, grant-before-browser-probe, immediate native Ctrl+V residual, and concrete disposal seams.
 Witnesses: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass; OBL-5 pass; OBL-6 pass; OBL-7 pass; OBL-8 pass; OBL-9 pass; max-pasted-image registry pass — 13 focused files / 295 tests passed on the pre-review tree, including queue, process join, provider assembly, terminal authority, grant client, result validation and cross-provider serialization; full gate 340 files / 8,227 tests passed.
 Review cycle 1 round 1: BLOCK — F001 host/client grant-expiry skew and F002 silent authority rejection accepted; F003 bounded abortable Finder read and F005 Windows probe cancellation also accepted. F004 is audit backlog: every shipped construction route passes the singleton; owner extension assembly; reactivate on a new provider construction route or provider dependency API change.
+Round-1 impact manifest: F001 adds host `expiresAt` to every clipboard-image grant; producer is the activation queue, consumers are router/coordinator and all three operation kinds; delayed, already-expired and normal grants are covered. F002 adds `rejected` admission from both provider families when queue or terminal authority is absent; accepted and capacity-busy paths remain unchanged. F003 changes only macOS Finder file-URL reads to the shared bounded reader and lets queue abort retire that read-only stage; empty, oversized, failed and stalled reads return no image. F005 cancels only the pending Windows keydown probe before empty-paste host admission; image, text and macOS branches retain their existing behavior. Verification: task 6_1 10 files / 188 tests, final full gate 341 files / 8,238 tests, and type/lint gates passed; remediation revalidated every earlier scope-changed task outcome on the current tree.
 Delivery order: build and independently review this successor to APPROVE, archive it, then return its evidence to `correlate-clipboard-image-commit` review continuation.
