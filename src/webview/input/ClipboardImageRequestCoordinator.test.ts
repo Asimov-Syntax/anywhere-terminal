@@ -45,7 +45,6 @@ function acceptAndGrant(
   tabId: string,
   operationKind: "webview-captured" | "os-clipboard-preview" | "os-clipboard-paste",
   hostLeaseId = `lease-${requestId}`,
-  expiresAt = CLIPBOARD_IMAGE_REQUEST_TTL_MS,
 ): void {
   coordinator.handleAdmissionResult({
     type: "clipboardImageAdmissionResult",
@@ -61,7 +60,6 @@ function acceptAndGrant(
     hostLeaseId,
     tabId,
     operationKind,
-    expiresAt,
   });
 }
 
@@ -98,8 +96,8 @@ describe("ClipboardImageRequestCoordinator", () => {
     expect(pending(coordinator).get("captured")?.state).toBe("preparing");
   });
 
-  it("invalidates delayed browser work at the host's grant deadline", async () => {
-    const { coordinator, scheduler, setNow } = setup(["preview"]);
+  it("invalidates delayed browser work through correlated host revocation", async () => {
+    const { coordinator, setNow } = setup(["preview"]);
     const postMessage = vi.fn();
     let resolveProbe!: () => void;
     const probe = new Promise<void>((resolve) => {
@@ -120,21 +118,22 @@ describe("ClipboardImageRequestCoordinator", () => {
       tabId: "tab-1",
       operationKind: "os-clipboard-preview",
     });
-    setNow(1_000);
+    setNow(-45_000);
     coordinator.handleGrant({
       type: "clipboardImageGrant",
       requestId: "preview",
       hostLeaseId: "host-lease",
       tabId: "tab-1",
       operationKind: "os-clipboard-preview",
-      expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
+    });
+    coordinator.handleRevocation({
+      type: "clipboardImageRevocation",
+      requestId: "preview",
+      hostLeaseId: "host-lease",
+      tabId: "tab-1",
+      operationKind: "os-clipboard-preview",
     });
 
-    setNow(CLIPBOARD_IMAGE_REQUEST_TTL_MS);
-    [...scheduler.timers]
-      .reverse()
-      .find((timer) => !timer.cleared)
-      ?.callback();
     resolveProbe();
     await Promise.resolve();
     await Promise.resolve();
@@ -202,7 +201,6 @@ describe("ClipboardImageRequestCoordinator", () => {
       hostLeaseId: "wrong",
       tabId: "tab-1",
       operationKind: "os-clipboard-paste",
-      expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
     });
     expect(onGrant).not.toHaveBeenCalled();
     expect(pending(coordinator).get("request")?.state).toBe("provisional");
@@ -243,6 +241,39 @@ describe("ClipboardImageRequestCoordinator", () => {
       disposition: "drop",
     });
     expect(onGrant).not.toHaveBeenCalled();
+    expect(pending(coordinator)).toHaveLength(0);
+  });
+
+  it("keeps an expired admitted tombstone to reject a late host grant", () => {
+    const { coordinator, scheduler, setNow } = setup(["queued"]);
+    const postMessage = vi.fn();
+    const onGrant = vi.fn();
+    coordinator.request("webview-captured", "tab-1", postMessage, onGrant);
+    coordinator.handleAdmissionResult({
+      type: "clipboardImageAdmissionResult",
+      status: "accepted",
+      requestId: "queued",
+      hostLeaseId: "lease-queued",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+
+    setNow(CLIPBOARD_IMAGE_REQUEST_TTL_MS);
+    scheduler.timers.at(-1)?.callback();
+    expect(pending(coordinator).get("queued")?.state).toBe("abandoned-admitted");
+
+    coordinator.handleGrant({
+      type: "clipboardImageGrant",
+      requestId: "queued",
+      hostLeaseId: "lease-queued",
+      tabId: "tab-1",
+      operationKind: "webview-captured",
+    });
+
+    expect(onGrant).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
+    );
     expect(pending(coordinator)).toHaveLength(0);
   });
 
@@ -385,7 +416,6 @@ describe("ClipboardImageRequestCoordinator", () => {
       hostLeaseId: "lease-one",
       tabId: "tab-1",
       operationKind: "webview-captured",
-      expiresAt: CLIPBOARD_IMAGE_REQUEST_TTL_MS,
     });
 
     coordinator.request("os-clipboard-preview", "tab-2", postMessage, vi.fn(), replacementAbandoned);
@@ -407,6 +437,15 @@ describe("ClipboardImageRequestCoordinator", () => {
 
     scheduler.timers.at(-1)!.callback();
     expect(replacementAbandoned).toHaveBeenCalledOnce();
+    expect(pending(coordinator).get("same")?.state).toBe("abandoned-admitted");
+
+    coordinator.handleRevocation({
+      type: "clipboardImageRevocation",
+      requestId: "same",
+      hostLeaseId: "lease-two",
+      tabId: "tab-2",
+      operationKind: "os-clipboard-preview",
+    });
     expect(pending(coordinator)).toHaveLength(0);
     expect(postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ hostLeaseId: "lease-two", disposition: "drop" }),

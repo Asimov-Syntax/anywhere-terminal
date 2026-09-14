@@ -8,6 +8,7 @@ import { mockPtySessions } from "../../test/sessionMocks";
 import type {
   ClipboardImageAdmissionResultMessage,
   ClipboardImageGrantMessage,
+  ClipboardImageRevocationMessage,
   ClipboardImageSettlementMessage,
   ExtensionToWebViewMessage,
   LeasedClipboardImageResultMessage,
@@ -114,6 +115,8 @@ function createClient(requestIds: string | string[]): WebviewClient {
         coordinator.handleAdmissionResult(typed);
       } else if (typed.type === "clipboardImageGrant") {
         coordinator.handleGrant(typed);
+      } else if (typed.type === "clipboardImageRevocation") {
+        coordinator.handleRevocation(typed);
       } else if (typed.type === "clipboardImageResult") {
         if (client.holdResults) {
           heldResults.push(typed);
@@ -364,14 +367,17 @@ describe("clipboard-image serialization", () => {
     sessionManager.dispose();
   });
 
-  it("invalidates a delayed browser grant when the host lease expires first", async () => {
-    const time = { now: 0 };
-    const hostTimers = manualScheduler(time);
-    const clientTimers = manualScheduler(time);
+  it("retains a clock-skewed browser lease until correlated revocation is acknowledged", async () => {
+    const hostTime = { now: 0 };
+    const clientTime = { now: -60_000 };
+    const hostTimers = manualScheduler(hostTime);
+    const clientTimers = manualScheduler(clientTime);
     const clientMessages: unknown[] = [];
+    const successorMessages: unknown[] = [];
     const probe = deferred<void>();
     const cache = vi.fn();
     let heldGrant: ClipboardImageGrantMessage | undefined;
+    let heldRevocation: ClipboardImageRevocationMessage | undefined;
     let queue!: ClipboardImageOperationQueue<{ postMessage(message: unknown): Promise<boolean> }, { current: boolean }>;
     const origin = {
       async postMessage(message: unknown): Promise<boolean> {
@@ -379,12 +385,20 @@ describe("clipboard-image serialization", () => {
           coordinator.handleAdmissionResult(message as ClipboardImageAdmissionResultMessage);
         } else if ((message as { type?: string }).type === "clipboardImageGrant") {
           heldGrant = message as ClipboardImageGrantMessage;
+        } else if ((message as { type?: string }).type === "clipboardImageRevocation") {
+          heldRevocation = message as ClipboardImageRevocationMessage;
         }
         return true;
       },
     };
+    const successorOrigin = {
+      async postMessage(message: unknown): Promise<boolean> {
+        successorMessages.push(message);
+        return true;
+      },
+    };
     const coordinator = new ClipboardImageRequestCoordinator({
-      clock: () => time.now,
+      clock: () => clientTime.now,
       scheduler: clientTimers.scheduler,
       idFactory: () => "delayed-preview",
     });
@@ -413,7 +427,7 @@ describe("clipboard-image serialization", () => {
       }
     };
     queue = new ClipboardImageOperationQueue({
-      clock: () => time.now,
+      clock: () => hostTime.now,
       scheduler: hostTimers.scheduler,
       isTerminalAuthorityCurrent: (authority: { current: boolean }) => authority.current,
       writeTerminalTrigger: () => true,
@@ -426,14 +440,29 @@ describe("clipboard-image serialization", () => {
       }
     });
     await vi.waitFor(() => expect(heldGrant).toBeDefined());
-    expect(heldGrant?.expiresAt).toBe(15_000);
-
-    time.now = 1_000;
     coordinator.handleGrant(heldGrant!);
-    time.now = 15_000;
-    hostTimers.fireDue();
-    expect(queue.size).toBe(0);
 
+    hostTime.now = 15_000;
+    hostTimers.fireDue();
+    queue.admit({
+      requestId: "successor",
+      terminalId: "pane-b",
+      operationKind: "os-clipboard-preview",
+      origin: successorOrigin,
+      viewId: "view-b",
+      terminalAuthority: { current: true },
+    });
+    await vi.waitFor(() => expect(queue.snapshots()[1]?.state).toBe("queued"));
+    expect(queue.snapshots()).toMatchObject([
+      { requestId: "delayed-preview", state: "revocation-pending" },
+      { requestId: "successor", state: "queued" },
+    ]);
+    expect(successorMessages).not.toContainEqual(expect.objectContaining({ type: "clipboardImageGrant" }));
+
+    coordinator.handleRevocation(heldRevocation!);
+    await vi.waitFor(() =>
+      expect(successorMessages).toContainEqual(expect.objectContaining({ type: "clipboardImageGrant" })),
+    );
     probe.resolve();
     await Promise.resolve();
     await Promise.resolve();

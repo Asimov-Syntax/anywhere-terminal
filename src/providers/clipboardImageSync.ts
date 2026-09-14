@@ -29,32 +29,6 @@ function fileExtensionForMime(mimeType: string): string {
 
 export const CLIPBOARD_PROCESS_TIMEOUT_MS = 2_000;
 
-function raceReadOnlyWorkWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) {
-    return work;
-  }
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (callback: () => void): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      signal.removeEventListener("abort", abort);
-      callback();
-    };
-    const abort = (): void => finish(() => reject(signal.reason ?? new Error("clipboard image read aborted")));
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) {
-      abort();
-    }
-    work.then(
-      (value) => finish(() => resolve(value)),
-      (error: unknown) => finish(() => reject(error)),
-    );
-  });
-}
-
 function writeClipboardWithProcess(
   command: "wl-copy" | "xclip",
   args: string[],
@@ -320,7 +294,14 @@ async function readDarwinClipboardImage(signal?: AbortSignal): Promise<{ mimeTyp
       return null;
     }
     try {
-      const bytes = await raceReadOnlyWorkWithAbort(readFileBytesBounded(filePath, MAX_PASTE_IMAGE_BYTES + 1), signal);
+      signal?.throwIfAborted();
+      const stat = await fs.stat(filePath);
+      signal?.throwIfAborted();
+      if (!stat.isFile()) {
+        return null;
+      }
+      const bytes = await readFileBytesBounded(filePath, MAX_PASTE_IMAGE_BYTES + 1);
+      signal?.throwIfAborted();
       if (bytes.byteLength === 0 || bytes.byteLength > MAX_PASTE_IMAGE_BYTES) {
         return null;
       }

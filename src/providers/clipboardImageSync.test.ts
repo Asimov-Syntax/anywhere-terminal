@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   readFile: vi.fn(),
   readFileBytesBounded: vi.fn(),
+  stat: vi.fn(),
   mkdtemp: vi.fn(),
   writeFile: vi.fn(),
   rm: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("node:fs/promises", () => ({
   mkdtemp: mocks.mkdtemp,
   writeFile: mocks.writeFile,
   readFile: mocks.readFile,
+  stat: mocks.stat,
   rm: mocks.rm,
 }));
 
@@ -35,6 +37,7 @@ beforeEach(() => {
   mocks.rm.mockResolvedValue(undefined);
   mocks.readFile.mockResolvedValue(Buffer.alloc(0));
   mocks.readFileBytesBounded.mockResolvedValue(new Uint8Array());
+  mocks.stat.mockResolvedValue({ isFile: () => true });
   mocks.execFile.mockImplementation((...args: unknown[]) => {
     (args[args.length - 1] as (e: unknown, r: unknown) => void)(null, { stdout: "", stderr: "" });
   });
@@ -297,7 +300,7 @@ describe("readImageFromOsClipboard", () => {
     expect(mocks.readFileBytesBounded).toHaveBeenCalledWith(filePath, MAX_PASTE_IMAGE_BYTES + 1);
   });
 
-  it("releases a stalled Finder file read when the queue aborts", async () => {
+  it("keeps an aborted Finder read pending until the underlying operation settles", async () => {
     setPlatform("darwin");
     const filePath = "/Volumes/stalled/Screenshot.png";
     mocks.execFile.mockImplementation((...args: unknown[]) => {
@@ -308,14 +311,40 @@ describe("readImageFromOsClipboard", () => {
         stderr: "",
       });
     });
-    mocks.readFileBytesBounded.mockReturnValue(new Promise<Uint8Array>(() => {}));
+    let finishRead!: (value: Uint8Array) => void;
+    mocks.readFileBytesBounded.mockReturnValue(
+      new Promise<Uint8Array>((resolve) => {
+        finishRead = resolve;
+      }),
+    );
     const abort = new AbortController();
     const read = readImageFromOsClipboard(abort.signal);
     await vi.waitFor(() => expect(mocks.readFileBytesBounded).toHaveBeenCalledOnce());
+    let resolved = false;
+    void read.then(() => {
+      resolved = true;
+    });
 
     abort.abort();
+    await Promise.resolve();
+    expect(resolved).toBe(false);
 
+    finishRead(new Uint8Array([1]));
     await expect(read).resolves.toBeNull();
+  });
+
+  it("rejects image-suffixed non-files before bounded reading", async () => {
+    setPlatform("darwin");
+    const filePath = "/tmp/clipboard.png";
+    mocks.execFile.mockImplementation((...args: unknown[]) => {
+      const argv = args[1] as string[];
+      const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
+      cb(null, { stdout: argv.includes(FURL_QUERY) ? `${filePath}\n` : "", stderr: "" });
+    });
+    mocks.stat.mockResolvedValue({ isFile: () => false });
+
+    await expect(readImageFromOsClipboard()).resolves.toBeNull();
+    expect(mocks.readFileBytesBounded).not.toHaveBeenCalled();
   });
 
   it("returns null for a non-image file rather than falling back to its icon", async () => {

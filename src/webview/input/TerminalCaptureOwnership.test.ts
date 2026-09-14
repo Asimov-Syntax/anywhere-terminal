@@ -132,7 +132,6 @@ function acceptAndGrant(
     hostLeaseId,
     tabId,
     operationKind,
-    expiresAt: Date.now() + 15_000,
   });
 }
 

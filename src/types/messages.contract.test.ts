@@ -673,6 +673,32 @@ const leasedSettlement: ClipboardImageSettlementMessage = {
 };
 const leasedSettlementInUnion: WebViewToExtensionMessage = leasedSettlement;
 
+const _revocationInUnion: ExtensionToWebViewMessage = {
+  type: "clipboardImageRevocation",
+  requestId: "request-1",
+  hostLeaseId: "lease-1",
+  tabId: "pane-1",
+  operationKind: "os-clipboard-preview",
+};
+
+// @ts-expect-error revocation must name the host-issued lease it retires
+const _revocationWithoutLease: ExtensionToWebViewMessage = {
+  type: "clipboardImageRevocation",
+  requestId: "request-1",
+  tabId: "pane-1",
+  operationKind: "os-clipboard-preview",
+};
+
+const _grantWithHostClock: ExtensionToWebViewMessage = {
+  type: "clipboardImageGrant",
+  requestId: "request-1",
+  hostLeaseId: "lease-1",
+  tabId: "pane-1",
+  operationKind: "os-clipboard-preview",
+  // @ts-expect-error host wall-clock deadlines are not part of the webview authority contract
+  expiresAt: 15_000,
+};
+
 const leasedResultInUnion: ExtensionToWebViewMessage = {
   type: "clipboardImageResult",
   requestId: "request-1",

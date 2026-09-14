@@ -1012,6 +1012,9 @@ const routeMessage = createMessageRouter({
   onClipboardImageGrant(msg) {
     clipboardImageRequests.handleGrant(msg);
   },
+  onClipboardImageRevocation(msg) {
+    clipboardImageRequests.handleRevocation(msg);
+  },
   onClipboardImageResult: handleClipboardImageResult,
   onWorktreeTreeResponse(msg) {
     if (msg.tree) {

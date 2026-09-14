@@ -594,8 +594,15 @@ export interface ClipboardImageGrantMessage {
   hostLeaseId: ClipboardImageHostLeaseId;
   tabId: string;
   operationKind: ClipboardImageOperationKind;
-  /** Host-clock deadline for every effect authorized by this grant. */
-  expiresAt: number;
+}
+
+/** Host deadline reached; the lease remains physical owner until this is acknowledged. */
+export interface ClipboardImageRevocationMessage {
+  type: "clipboardImageRevocation";
+  requestId: string;
+  hostLeaseId: ClipboardImageHostLeaseId;
+  tabId: string;
+  operationKind: ClipboardImageOperationKind;
 }
 
 /** The only webview-selected outcomes; terminal bytes never travel in settlement. */
@@ -3203,6 +3210,7 @@ export type ExtensionToWebViewMessage =
   | SubagentPreviewResponseMessage
   | ClipboardImageAdmissionResultMessage
   | ClipboardImageGrantMessage
+  | ClipboardImageRevocationMessage
   | LeasedClipboardImageResultMessage
   | OpenVaultMessage
   | AgentActivityStatusMessage

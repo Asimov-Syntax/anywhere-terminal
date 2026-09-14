@@ -4,6 +4,7 @@ import type {
   ClipboardImageGrantMessage,
   ClipboardImageHostLeaseId,
   ClipboardImageOperationKind,
+  ClipboardImageRevocationMessage,
   ClipboardImageSettlementDisposition,
   LeasedClipboardImageResultMessage,
 } from "../types/messages";
@@ -29,11 +30,13 @@ export type ClipboardImageOperationState =
   | "preparing"
   | "revoked-preparing"
   | "awaiting-settlement"
+  | "revocation-pending"
   | "terminal";
 
 export type ClipboardImageQueueMessage =
   | ClipboardImageAdmissionResultMessage
   | ClipboardImageGrantMessage
+  | ClipboardImageRevocationMessage
   | LeasedClipboardImageResultMessage;
 
 export interface ClipboardImageMessageTarget {
@@ -151,7 +154,7 @@ interface QueueEntry<TOrigin extends ClipboardImageMessageTarget, TTerminalAutho
   timer?: Timer;
   expiresAt?: number;
   prepareAbortController?: AbortController;
-  revokedOutcome?: Extract<ClipboardImageTerminalOutcome, "expired" | "canceled" | "disposed">;
+  revokedOutcome?: Extract<ClipboardImageTerminalOutcome, "expired" | "canceled" | "disposed" | "dropped">;
   preparedOutcome?: "hit" | "miss";
   trigger?: string;
 }
@@ -277,8 +280,31 @@ export class ClipboardImageOperationQueue<
   }
 
   settle(settlement: ClipboardImageOperationSettlement<TOrigin>): ClipboardImageSettlementResult {
-    const entry = this.matchActive(settlement, "granted", "awaiting-settlement");
-    if (!entry || !this.dispositionIsValid(entry, settlement.disposition)) {
+    const entry = this.matchActive(
+      settlement,
+      "granted",
+      "preparing",
+      "revoked-preparing",
+      "awaiting-settlement",
+      "revocation-pending",
+    );
+    if (!entry) {
+      return "ignored";
+    }
+    if (entry.state === "revocation-pending") {
+      this.finish(entry, entry.revokedOutcome ?? "expired");
+      return "dropped";
+    }
+    if (entry.state === "preparing" || entry.state === "revoked-preparing") {
+      if (settlement.disposition !== "drop") {
+        return "ignored";
+      }
+      if (entry.state === "preparing") {
+        this.revokeOrFinish(entry, "dropped");
+      }
+      return "dropped";
+    }
+    if (!this.dispositionIsValid(entry, settlement.disposition)) {
       return "ignored";
     }
 
@@ -338,18 +364,12 @@ export class ClipboardImageOperationQueue<
     }
 
     this.transition(entry, "granted");
-    const expiresAt = entry.expiresAt;
-    if (expiresAt === undefined) {
-      this.finish(entry, "preparation-failed");
-      return;
-    }
     this.deliver(entry, "granted", {
       type: "clipboardImageGrant",
       requestId: entry.requestId,
       hostLeaseId: entry.hostLeaseId,
       tabId: entry.terminalId,
       operationKind: entry.operationKind,
-      expiresAt,
     });
   }
 
@@ -463,9 +483,10 @@ export class ClipboardImageOperationQueue<
     ...states: ClipboardImageOperationState[]
   ): QueueEntry<TOrigin, TTerminalAuthority> | undefined {
     const entry = this.entries[0];
-    if (!entry || this.expireIfDue(entry)) {
+    if (!entry) {
       return undefined;
     }
+    this.expireIfDue(entry);
     return states.includes(entry.state) &&
       entry.hostLeaseId === reference.hostLeaseId &&
       entry.requestId === reference.requestId &&
@@ -566,7 +587,7 @@ export class ClipboardImageOperationQueue<
   private transition(entry: QueueEntry<TOrigin, TTerminalAuthority>, state: ClipboardImageOperationState): void {
     this.clearDeadline(entry);
     entry.state = state;
-    if (state !== "terminal" && state !== "revoked-preparing") {
+    if (state !== "terminal" && state !== "revoked-preparing" && state !== "revocation-pending") {
       entry.expiresAt = this.clock() + CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS;
       const token = entry.token;
       entry.timer = this.scheduler.setTimeout(() => {
@@ -597,25 +618,58 @@ export class ClipboardImageOperationQueue<
 
   private revokeOrFinish(
     entry: QueueEntry<TOrigin, TTerminalAuthority>,
-    outcome: Extract<ClipboardImageTerminalOutcome, "expired" | "canceled" | "disposed">,
+    outcome: Extract<ClipboardImageTerminalOutcome, "expired" | "canceled" | "disposed" | "dropped">,
   ): void {
-    if (entry.state === "terminal") {
+    if (entry.state === "terminal" || entry.state === "revoked-preparing") {
       return;
     }
-    if (entry.state === "revoked-preparing") {
+    if (entry.state === "revocation-pending") {
+      if (outcome !== "expired") {
+        this.finish(entry, outcome);
+      }
       return;
     }
-    if (entry.state !== "preparing") {
-      this.finish(entry, outcome);
+    if (entry.state === "preparing") {
+      entry.revokedOutcome = outcome;
+      this.transition(entry, "revoked-preparing");
+      if (outcome === "expired") {
+        this.deliverRevocation(entry);
+      }
+      try {
+        entry.prepareAbortController?.abort();
+      } catch {
+        // The preparation Promise remains the physical lease owner until it settles.
+      }
       return;
     }
+    if (outcome === "expired" && (entry.state === "granted" || entry.state === "awaiting-settlement")) {
+      entry.revokedOutcome = outcome;
+      this.transition(entry, "revocation-pending");
+      this.deliverRevocation(entry);
+      return;
+    }
+    if (outcome === "expired" && entry.state === "queued") {
+      this.deliverRevocation(entry);
+    }
+    this.finish(entry, outcome);
+  }
 
-    entry.revokedOutcome = outcome;
-    this.transition(entry, "revoked-preparing");
+  private deliverRevocation(entry: QueueEntry<TOrigin, TTerminalAuthority>): void {
     try {
-      entry.prepareAbortController?.abort();
+      const delivery = entry.origin.postMessage({
+        type: "clipboardImageRevocation",
+        requestId: entry.requestId,
+        hostLeaseId: entry.hostLeaseId,
+        tabId: entry.terminalId,
+        operationKind: entry.operationKind,
+      });
+      try {
+        delivery.then(undefined, () => {});
+      } catch {
+        // Origin cancellation is the only safe release after an undelivered revocation.
+      }
     } catch {
-      // The preparation Promise remains the physical lease owner until it settles.
+      // Origin cancellation is the only safe release after an undelivered revocation.
     }
   }
 

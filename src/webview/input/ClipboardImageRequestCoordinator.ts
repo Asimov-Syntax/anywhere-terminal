@@ -5,6 +5,7 @@ import type {
   ClipboardImageGrantMessage,
   ClipboardImageHostLeaseId,
   ClipboardImageOperationKind,
+  ClipboardImageRevocationMessage,
   ClipboardImageSettlementDisposition,
   ClipboardImageSettlementMessage,
   LeasedClipboardImageResultMessage,
@@ -68,6 +69,7 @@ type ClipboardImageClientState =
   | "provisional"
   | "abandoned-provisional"
   | "admitted"
+  | "abandoned-admitted"
   | "granted"
   | "preparing"
   | "result-received";
@@ -190,29 +192,44 @@ export class ClipboardImageRequestCoordinator {
     const entry = this.pending.get(message.requestId);
     if (
       !entry ||
-      entry.state !== "admitted" ||
+      (entry.state !== "admitted" && entry.state !== "abandoned-admitted") ||
       entry.hostLeaseId !== message.hostLeaseId ||
       entry.terminalId !== message.tabId ||
-      entry.operationKind !== message.operationKind ||
-      typeof message.expiresAt !== "number" ||
-      !Number.isFinite(message.expiresAt) ||
-      this.expireIfDue(entry)
+      entry.operationKind !== message.operationKind
     ) {
       return;
     }
-    if (message.expiresAt <= this.clock()) {
-      this.notifyAbandoned(entry);
+    this.expireIfDue(entry);
+    if (entry.state === "abandoned-admitted") {
       this.postSettlement(entry, "drop");
       return;
     }
+    if (this.pending.get(entry.requestId)?.token !== entry.token) {
+      return;
+    }
 
-    this.transition(entry, "granted", message.expiresAt);
+    this.transition(entry, "granted");
     const context = this.grantContext(entry);
     try {
       Promise.resolve(entry.onGrant(context)).catch(() => context.settle("drop"));
     } catch {
       context.settle("drop");
     }
+  }
+
+  handleRevocation(message: ClipboardImageRevocationMessage): void {
+    const entry = this.pending.get(message.requestId);
+    if (
+      !entry ||
+      !entry.hostLeaseId ||
+      entry.hostLeaseId !== message.hostLeaseId ||
+      entry.terminalId !== message.tabId ||
+      entry.operationKind !== message.operationKind
+    ) {
+      return;
+    }
+    this.notifyAbandoned(entry);
+    this.postSettlement(entry, "drop");
   }
 
   /** Mark deferred local work obsolete; admitted work settles drop when possible. */
@@ -226,10 +243,14 @@ export class ClipboardImageRequestCoordinator {
       this.transition(entry, "abandoned-provisional");
       return true;
     }
-    if (entry.state === "admitted" || entry.state === "granted") {
+    if (entry.state === "admitted") {
+      this.abandonAdmitted(entry);
+      return true;
+    }
+    if (entry.state === "granted" || entry.state === "preparing" || entry.state === "result-received") {
       return this.postSettlement(entry, "drop");
     }
-    return false;
+    return entry.state === "abandoned-admitted";
   }
 
   consume(result: unknown): LeasedClipboardImageResultMessage | null {
@@ -265,10 +286,7 @@ export class ClipboardImageRequestCoordinator {
 
   dispose(): void {
     for (const entry of [...this.pending.values()]) {
-      if (
-        entry.hostLeaseId &&
-        (entry.state === "admitted" || entry.state === "granted" || entry.state === "result-received")
-      ) {
+      if (entry.hostLeaseId) {
         this.postSettlement(entry, "drop");
       } else {
         this.clear(entry);
@@ -376,53 +394,55 @@ export class ClipboardImageRequestCoordinator {
     return true;
   }
 
-  private transition(entry: PendingClipboardImageRequest, state: ClipboardImageClientState, expiresAt?: number): void {
+  private transition(entry: PendingClipboardImageRequest, state: ClipboardImageClientState): void {
     entry.state = state;
-    this.armDeadline(entry, expiresAt);
+    this.armDeadline(entry);
   }
 
-  private armDeadline(entry: PendingClipboardImageRequest, hostExpiresAt?: number): void {
+  private armDeadline(entry: PendingClipboardImageRequest): void {
     if (entry.timer !== undefined) {
       this.scheduler.clearTimeout(entry.timer);
     }
     const now = this.clock();
-    entry.expiresAt = hostExpiresAt ?? now + CLIPBOARD_IMAGE_REQUEST_TTL_MS;
+    entry.expiresAt = now + CLIPBOARD_IMAGE_REQUEST_TTL_MS;
     const token = entry.token;
     const expiresAt = entry.expiresAt;
-    entry.timer = this.scheduler.setTimeout(
-      () => {
-        const current = this.pending.get(entry.requestId);
-        if (current?.token !== token || current.expiresAt !== expiresAt) {
-          return;
-        }
-        this.notifyAbandoned(current);
-        if (
-          current.hostLeaseId &&
-          (current.state === "admitted" || current.state === "granted" || current.state === "result-received")
-        ) {
-          this.postSettlement(current, "drop");
-        } else {
-          this.clear(current);
-        }
-      },
-      Math.max(0, expiresAt - now),
-    );
+    entry.timer = this.scheduler.setTimeout(() => {
+      const current = this.pending.get(entry.requestId);
+      if (current?.token === token && current.expiresAt === expiresAt) {
+        this.expire(current);
+      }
+    }, CLIPBOARD_IMAGE_REQUEST_TTL_MS);
   }
 
   private expireIfDue(entry: PendingClipboardImageRequest): boolean {
     if (this.clock() < entry.expiresAt) {
       return false;
     }
+    this.expire(entry);
+    return true;
+  }
+
+  private expire(entry: PendingClipboardImageRequest): void {
     this.notifyAbandoned(entry);
-    if (
-      entry.hostLeaseId &&
-      (entry.state === "admitted" || entry.state === "granted" || entry.state === "result-received")
-    ) {
+    if (entry.state === "admitted") {
+      this.abandonAdmitted(entry);
+      return;
+    }
+    if (entry.state === "abandoned-admitted") {
+      return;
+    }
+    if (entry.hostLeaseId) {
       this.postSettlement(entry, "drop");
     } else {
       this.clear(entry);
     }
-    return true;
+  }
+
+  private abandonAdmitted(entry: PendingClipboardImageRequest): void {
+    this.scheduler.clearTimeout(entry.timer);
+    entry.state = "abandoned-admitted";
+    entry.expiresAt = Number.POSITIVE_INFINITY;
   }
 
   private current(token: symbol, state: ClipboardImageClientState): PendingClipboardImageRequest | undefined {

@@ -44,7 +44,11 @@ Admission-accepted, grant, and result state plus their 15,000 ms deadlines MUST 
 
 ### Requirement: Clipboard Image Expiry and Revocation
 
-Queued grant wait, granted prepare wait, active preparation, and settlement SHALL have queue-owned 15,000 ms logical deadlines. Revoked mutating or trigger-bearing host work MUST be terminated and joined before release; a read-only browser probe MAY finish after logical expiry, but its stale lease MUST prevent normalization, payload, cache, and terminal effects.
+Queued grant wait, granted prepare wait, active preparation, and settlement SHALL have queue-owned 15,000 ms logical deadlines. A granted or result-delivered client lease MUST NOT be released until correlated revocation is acknowledged after local authority is cleared, or origin cancellation proves the webview cannot act. Grant authority MUST NOT compare host and webview wall clocks, and no late client work may produce an effect after release.
+
+### Requirement: Clipboard Image Physical Preparation Revocation
+
+Revoked host work MUST retain physical ownership until its child closes or its underlying filesystem Promise settles. Abort MUST NOT detach uncancellable Finder reads or permit a successor while that read remains unfinished.
 
 ### Requirement: Clipboard Image Result Validation
 

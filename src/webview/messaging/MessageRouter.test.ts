@@ -41,6 +41,7 @@ function createMockHandlers(): MessageHandlers {
     onFlashPane: vi.fn(),
     onClipboardImageAdmissionResult: vi.fn(),
     onClipboardImageGrant: vi.fn(),
+    onClipboardImageRevocation: vi.fn(),
     onClipboardImageResult: vi.fn(),
   };
 }
@@ -202,7 +203,13 @@ describe("createMessageRouter", () => {
       hostLeaseId: "lease-1",
       tabId: "pane-1",
       operationKind: "os-clipboard-preview",
-      expiresAt: 15_000,
+    };
+    const revocation: ExtensionToWebViewMessage = {
+      type: "clipboardImageRevocation",
+      requestId: "request-1",
+      hostLeaseId: "lease-1",
+      tabId: "pane-1",
+      operationKind: "os-clipboard-preview",
     };
     const result: ExtensionToWebViewMessage = {
       type: "clipboardImageResult",
@@ -215,15 +222,18 @@ describe("createMessageRouter", () => {
 
     dispatch(admission);
     dispatch(grant);
+    dispatch(revocation);
     dispatch(result);
 
     expect(handlers.onClipboardImageAdmissionResult).toHaveBeenCalledWith(admission);
     expect(handlers.onClipboardImageGrant).toHaveBeenCalledWith(grant);
+    expect(handlers.onClipboardImageRevocation).toHaveBeenCalledWith(revocation);
     expect(handlers.onClipboardImageResult).toHaveBeenCalledWith(result);
     for (const [name, handler] of Object.entries(handlers)) {
       if (
         name !== "onClipboardImageAdmissionResult" &&
         name !== "onClipboardImageGrant" &&
+        name !== "onClipboardImageRevocation" &&
         name !== "onClipboardImageResult"
       ) {
         expect(handler).not.toHaveBeenCalled();

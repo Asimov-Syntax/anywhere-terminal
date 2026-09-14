@@ -22,7 +22,7 @@ interface TestOrigin extends ClipboardImageMessageTarget {
   readonly messages: ClipboardImageQueueMessage[];
 }
 
-type DeliveryStage = "admission" | "grant" | "result";
+type DeliveryStage = "admission" | "grant" | "revocation" | "result";
 type DeliveryFailure = "throw" | "false" | "reject" | "never";
 
 const messageStage = (message: ClipboardImageQueueMessage): DeliveryStage => {
@@ -31,6 +31,8 @@ const messageStage = (message: ClipboardImageQueueMessage): DeliveryStage => {
       return "admission";
     case "clipboardImageGrant":
       return "grant";
+    case "clipboardImageRevocation":
+      return "revocation";
     case "clipboardImageResult":
       return "result";
   }
@@ -508,7 +510,7 @@ describe("ClipboardImageOperationQueue bounds and lifecycle", () => {
     expect(queue.snapshots().slice(1)).toHaveLength(CLIPBOARD_IMAGE_OPERATION_CAPACITY - 1);
   });
 
-  it("carries the host's absolute deadline in each grant", async () => {
+  it("does not expose the host clock in a grant", async () => {
     const origin = makeOrigin("origin");
     const time = makeScheduler();
     const { admit } = makeHarness(origin, time);
@@ -516,9 +518,12 @@ describe("ClipboardImageOperationQueue bounds and lifecycle", () => {
     admit();
     await flush();
 
-    expect(origin.messages.find((message) => message.type === "clipboardImageGrant")).toMatchObject({
+    expect(origin.messages.find((message) => message.type === "clipboardImageGrant")).toEqual({
       type: "clipboardImageGrant",
-      expiresAt: CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS,
+      requestId: "request-a",
+      hostLeaseId: "host-lease-1:1",
+      tabId: "terminal-a",
+      operationKind: "webview-captured",
     });
   });
 
@@ -536,15 +541,31 @@ describe("ClipboardImageOperationQueue bounds and lifecycle", () => {
     expect(terminalEvents).toMatchObject([{ outcome: "expired" }]);
   });
 
-  it("expires granted and result-settlement waits at exactly 15,000 ms", async () => {
+  it("starts correlated revocation at 15,000 ms and releases only after acknowledgment", async () => {
     const time = makeScheduler();
     const origin = makeOrigin("origin-a");
     const granted = makeHarness(origin, time);
     const grantedLease = granted.admit();
     await flush();
     time.advance(CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS);
-    expect(granted.queue.size).toBe(0);
-    expect(granted.terminalEvents).toMatchObject([{ hostLeaseId: grantedLease, outcome: "expired" }]);
+
+    expect(granted.queue.snapshots()).toMatchObject([{ hostLeaseId: grantedLease, state: "revocation-pending" }]);
+    expect(origin.messages.at(-1)).toMatchObject({
+      type: "clipboardImageRevocation",
+      hostLeaseId: grantedLease,
+    });
+    const successorLease = granted.admit("request-b");
+    await flush();
+    expect(granted.queue.snapshots()).toMatchObject([
+      { hostLeaseId: grantedLease, state: "revocation-pending" },
+      { hostLeaseId: successorLease, state: "queued" },
+    ]);
+
+    expect(granted.queue.settle({ ...reference(origin, grantedLease), disposition: "drop" })).toBe("dropped");
+    expect(granted.terminalEvents).toContainEqual(
+      expect.objectContaining({ hostLeaseId: grantedLease, outcome: "expired" }),
+    );
+    expect(granted.queue.snapshots()).toMatchObject([{ hostLeaseId: successorLease, state: "granted" }]);
 
     const resultTime = makeScheduler();
     const resultOrigin = makeOrigin("origin-b");
@@ -553,10 +574,32 @@ describe("ClipboardImageOperationQueue bounds and lifecycle", () => {
     await flush();
     expect(result.queue.prepare(reference(resultOrigin, resultLease), () => capturedHit())).toBe(true);
     await flush();
-    expect(result.queue.snapshots()).toMatchObject([{ state: "awaiting-settlement" }]);
     resultTime.advance(CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS);
+    expect(result.queue.snapshots()).toMatchObject([{ hostLeaseId: resultLease, state: "revocation-pending" }]);
+    expect(result.queue.settle({ ...reference(resultOrigin, resultLease), disposition: "commit" })).toBe("dropped");
+    expect(result.writeTerminalTrigger).not.toHaveBeenCalled();
     expect(result.queue.size).toBe(0);
-    expect(result.terminalEvents).toMatchObject([{ hostLeaseId: resultLease, outcome: "expired" }]);
+  });
+
+  it("keeps a revoked client lease when revocation delivery fails", async () => {
+    const time = makeScheduler();
+    const origin = makeOrigin("origin-a", (message) =>
+      message.type === "clipboardImageRevocation" ? Promise.resolve(false) : Promise.resolve(true),
+    );
+    const { queue, admit } = makeHarness(origin, time);
+    const firstLease = admit("request-a");
+    await flush();
+
+    time.advance(CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS);
+    const secondLease = admit("request-b");
+    await flush();
+
+    expect(queue.snapshots()).toMatchObject([
+      { hostLeaseId: firstLease, state: "revocation-pending" },
+      { hostLeaseId: secondLease, state: "queued" },
+    ]);
+    queue.cancelOrigin(origin);
+    expect(queue.size).toBe(0);
   });
 
   it("expires queued work independently of a refreshed active preparation", async () => {
@@ -613,6 +656,39 @@ describe("ClipboardImageOperationQueue bounds and lifecycle", () => {
     resolvePreparation(capturedHit());
     await flush();
     expect(terminalEvents).toContainEqual(expect.objectContaining({ hostLeaseId: firstLease, outcome: "expired" }));
+    expect(queue.snapshots()).toMatchObject([{ hostLeaseId: secondLease, state: "granted" }]);
+  });
+
+  it("holds a client-dropped preparation until its Promise settles", async () => {
+    const firstOrigin = makeOrigin("origin-a");
+    const secondOrigin = makeOrigin("origin-b");
+    const { queue, admit, terminalEvents } = makeHarness(firstOrigin);
+    const firstLease = admit("request-a");
+    await flush();
+    let signal: AbortSignal | undefined;
+    let resolvePreparation!: (result: ClipboardImagePreparedResult) => void;
+    const preparation = new Promise<ClipboardImagePreparedResult>((resolve) => {
+      resolvePreparation = resolve;
+    });
+    expect(
+      queue.prepare(reference(firstOrigin, firstLease), (currentSignal) => {
+        signal = currentSignal;
+        return preparation;
+      }),
+    ).toBe(true);
+    const secondLease = admit("request-b", secondOrigin);
+    await flush();
+
+    expect(queue.settle({ ...reference(firstOrigin, firstLease), disposition: "drop" })).toBe("dropped");
+    expect(signal?.aborted).toBe(true);
+    expect(queue.snapshots()).toMatchObject([
+      { hostLeaseId: firstLease, state: "revoked-preparing" },
+      { hostLeaseId: secondLease, state: "queued" },
+    ]);
+
+    resolvePreparation(capturedHit());
+    await flush();
+    expect(terminalEvents).toContainEqual(expect.objectContaining({ hostLeaseId: firstLease, outcome: "dropped" }));
     expect(queue.snapshots()).toMatchObject([{ hostLeaseId: secondLease, state: "granted" }]);
   });
 
@@ -860,7 +936,6 @@ describe("ClipboardImageOperationQueue protocol messages", () => {
         hostLeaseId,
         tabId: "terminal-a",
         operationKind: "webview-captured",
-        expiresAt: expect.any(Number),
       },
       {
         type: "clipboardImageResult",
