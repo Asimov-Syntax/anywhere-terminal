@@ -8,7 +8,7 @@
 
 - [x] Gate 1: direction approved — user selected one queue for captured write, Windows read plus trigger, and preview read; host grant queue capacity 16, metadata only, drop newest
 - [x] `asm change validate` passes
-- [x] Gate 2: revised plan approved — user accepted correlated revocation and safety-first indefinite stall on unfinished client/filesystem work on 2026-09-15
+- [x] Gate 2: plan approved — revised correlated-revocation and safety-first indefinite-stall contract accepted by the user on 2026-09-15
 
 ## Implement
 
