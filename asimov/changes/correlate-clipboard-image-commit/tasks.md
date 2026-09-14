@@ -33,14 +33,14 @@
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts src/webview/input/ClipboardImageRequestCoordinator.test.ts src/webview/input/ClipboardImageCommit.integration.test.ts src/webview/messaging/MessageRouter.test.ts
   - **Plan**: `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts`, `src/webview/input/ClipboardImageCommit.integration.test.ts`, `src/webview/main.ts`, `src/webview/messaging/MessageRouter.ts`, `src/webview/messaging/MessageRouter.test.ts` consume matched results before modal checks, remove or inert every legacy uncorrelated route, and witness modal replay, hit and miss, both providers, and sidebar webview replacement through production boundaries.
 
-- [ ] 3_2 Preserve Windows terminal commit when preview caching fails
+- [x] 3_2 Preserve Windows terminal commit when preview caching fails — verified: pnpm exec vitest run src/webview/input/ClipboardImageCommit.integration.test.ts exit 0
   - **Deps**: 3_1
   - **Refs**: specs/input-handler/spec.md#windows-clipboard-image-commit-resilience; design.md D1, design.md D5; design.md OBL-4
   - **Boundary**: No cache lifecycle, image decoding, trigger mapping, or non-Windows flow changes.
   - **Acceptance**:
     - Outcome: A Windows preview-cache failure does not suppress its authorized terminal trigger.
     - Verify: command pnpm exec vitest run src/webview/input/ClipboardImageCommit.integration.test.ts
-  - **Plan**: `src/webview/main.ts`, `src/webview/input/ClipboardImageCommit.integration.test.ts` isolate cache insertion failure after one modal check and retain the matching trigger commit.
+  - **Plan**: `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/main.ts`, `src/webview/input/ClipboardImageCommit.integration.test.ts` isolate cache insertion failure in the result handler after one modal check and retain the matching trigger commit.
 
 ## 4. Reconcile the documented flow
 

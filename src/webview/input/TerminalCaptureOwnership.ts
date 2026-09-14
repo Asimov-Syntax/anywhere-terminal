@@ -111,11 +111,17 @@ export function createClipboardImageResultHandler(
       return;
     }
     const file = new File([blob], "clipboard.png", { type: blob.type || "image/png" });
-    options.getPastedImageStore(result.tabId)?.add(file);
-
     if (result.operationKind === "os-clipboard-paste") {
+      try {
+        options.getPastedImageStore(result.tabId)?.add(file);
+      } catch {
+        // Preview failure must not suppress the already-authorized paste trigger.
+      }
       options.postMessage({ type: "input", tabId: result.tabId, data: result.trigger });
+      return;
     }
+
+    options.getPastedImageStore(result.tabId)?.add(file);
   };
 }
 

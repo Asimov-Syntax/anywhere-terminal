@@ -239,4 +239,34 @@ describe("clipboard-image provider to webview commit boundary", () => {
 
     sessionManager.dispose();
   });
+
+  it("commits the Windows trigger when preview caching throws", () => {
+    const coordinator = new ClipboardImageRequestCoordinator({ idFactory: () => "windows-cache-failure" });
+    const postInput = vi.fn();
+    const handleResult = createClipboardImageResultHandler({
+      clipboardImageRequests: coordinator,
+      getPastedImageStore: () => ({
+        add: () => {
+          throw new Error("object URL unavailable");
+        },
+      }),
+      postMessage: postInput,
+      hasActiveSemanticModal: () => false,
+    });
+    coordinator.postOsClipboardPaste({ type: "pasteOsClipboardImage", tabId: "windows-pane" }, vi.fn());
+
+    expect(() =>
+      handleResult({
+        type: "clipboardImageResult",
+        requestId: "windows-cache-failure",
+        tabId: "windows-pane",
+        operationKind: "os-clipboard-paste",
+        outcome: "hit",
+        mimeType: "image/png",
+        data: "cG5n",
+        trigger: "windows-trigger",
+      }),
+    ).not.toThrow();
+    expect(postInput).toHaveBeenCalledWith({ type: "input", tabId: "windows-pane", data: "windows-trigger" });
+  });
 });
