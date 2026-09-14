@@ -8,12 +8,12 @@
 
 - [x] Gate 1: direction approved — user selected the linearized two-phase guarantee and accepted host protocol expansion after review round 1
 - [x] `asm change validate` passes — five serialized implementation waves
-- [ ] Gate 2: plan approval reopened after review round 1 handback
+- [x] Gate 2: plan approved — archived successor integration accepted; user selected resume of this blocked parent review on 2026-09-15
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`) — original build complete; successor and review remediation pending
-- [ ] Verify gate — prior evidence superseded by review remediation
+- [x] All tasks done (`tasks.md`) — original tasks complete; archived successor supplies review remediation
+- [x] Verify gate — type check and Biome passed; unit gate 341 files / 8,246 tests; current clipboard integration seam 12 files / 216 tests passed
 - [ ] Review done — round 1 BLOCK; F001–F005 accepted for remediation
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -48,3 +48,5 @@ Evidence reconciliation: task 3_1 later shared-file edits from task 3_2 were cov
 Gate note: first full test run failed only `sourceBytes.test.ts` because three new tests contained literal Ctrl+V bytes; escaped as `\\x16`, then source hygiene passed 3/3 and full test:unit passed 337 files / 8175 tests.
 Review handback round 1: F001 found process-global clipboard overwrite before linearized commit; user selected an extension-scoped queue covering every OS clipboard operation through correlated commit/drop settlement. New invariant owner: `serialize-clipboard-image-operations`.
 Review round 1 triage: F001–F005 accepted; successor owns F001/F003, while this change later owns pre-consume payload validation, abandonment-timer evidence, and removal of optional uncorrelated sender seams.
+Successor handback: `serialize-clipboard-image-operations` archived at `asimov/changes/archive/260914-2308-serialize-clipboard-image-operations/` after cycle 2 round 4 APPROVE. It closes F001 with activation FIFO and authority-bound host settlement; F003 with capacity 16, grant-before-payload, physical process/filesystem ownership and bounded image reads; F002 with pre-consume base64/20 MiB validation; F004 with exact 15,000 ms abandonment and stale-token witnesses; F005 with required coordinator/lease boundaries and legacy protocol removal. Its final gate passed 341 files / 8,246 tests. Parent continuation witness on the archived tree passed 12 integration files / 216 tests across queue, providers, coordinator, result handler, assembly and cross-provider serialization.
+Successor residuals: F004 provider dependency defaults remain extension-assembly audit backlog; F008 physically detached browser work remains webview clipboard-lifecycle audit backlog. Neither has current primary-flow Reach or falsifies this change's correlated commit guarantee.
