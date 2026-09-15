@@ -26,6 +26,7 @@ import { FileTreeController } from "./fileTree/FileTreeController";
 import { FlowControl } from "./flow/FlowControl";
 import { ClipboardImageRequestCoordinator } from "./input/ClipboardImageRequestCoordinator";
 import { createClipboardImageResultHandler, createTerminalCaptureAdapters } from "./input/TerminalCaptureOwnership";
+import { TerminalCompositionTracker } from "./input/TerminalCompositionTracker";
 import type { HoverPreviewThemeKind } from "./links/HoverPreviewController";
 import { preloadSyntaxHighlighter } from "./links/syntaxRenderer";
 import { createMessageRouter } from "./messaging/MessageRouter";
@@ -112,7 +113,7 @@ const vscode = acquireVsCodeApi();
 const store = new WebviewStateStore(vscode);
 const clipboardImageRequests = new ClipboardImageRequestCoordinator();
 const themeManager = new ThemeManager("sidebar");
-let isComposing = false;
+const terminalCompositionTracker = new TerminalCompositionTracker();
 /**
  * Pane title + waiting evidence for the extension host's window-wide presence
  * view. Ungated by which body this surface is showing: presence is window
@@ -147,7 +148,7 @@ const factory = new TerminalFactory({
     // the two can never come to different answers about one pane.
     activityTracker.setTitle(sessionId, rawTitle);
   },
-  getIsComposing: () => isComposing,
+  getIsComposing: () => terminalCompositionTracker.active,
   getHoverPreviewTheme: () => themeStore.kind,
   getHoverPreviewSettings: () => hoverPreviewSettingsStore.settings,
 });
@@ -1429,12 +1430,8 @@ function bootstrap(): void {
   }
   themeManager.applyBodyBackground();
 
-  document.addEventListener("compositionstart", () => {
-    isComposing = true;
-  });
-  document.addEventListener("compositionend", () => {
-    isComposing = false;
-  });
+  const disposeCompositionTracking = terminalCompositionTracker.install(document);
+  window.addEventListener("pagehide", disposeCompositionTracking, { once: true });
   const isMac = navigator.platform.includes("Mac");
   const isWindows = navigator.platform.includes("Win");
 
@@ -1443,7 +1440,7 @@ function bootstrap(): void {
   const disposeCaptureAdapters = createTerminalCaptureAdapters({
     isMac,
     isWindows,
-    isComposing: () => isComposing,
+    isComposing: () => terminalCompositionTracker.active,
     getActiveTerminalTargetId: getActivePaneId,
     getPastedImageStore: (targetId) => factory.getPastedImageStore(targetId),
     postMessage: (message) => vscode.postMessage(message),

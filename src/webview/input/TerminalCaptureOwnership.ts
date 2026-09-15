@@ -235,7 +235,7 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       }
       return;
     }
-    if (options.isComposing()) {
+    if (options.isComposing() || event.isComposing) {
       return;
     }
     const targetId = options.getActiveTerminalTargetId();
@@ -260,7 +260,7 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       }
       return;
     }
-    if (options.isComposing()) {
+    if (options.isComposing() || event.isComposing) {
       return;
     }
     imagePasteDeduper.reset();

@@ -35,6 +35,7 @@ function makeKeyEvent(
     ctrlKey: boolean;
     shiftKey: boolean;
     altKey: boolean;
+    isComposing: boolean;
   }> = {},
 ): KeyboardEvent {
   return {
@@ -95,6 +96,23 @@ describe("createKeyEventHandler", () => {
       const result = handler(makeKeyEvent({ key: "c", metaKey: true }));
       expect(result).toBe(true);
       expect(deps.terminal.hasSelection).not.toHaveBeenCalled();
+    });
+
+    it("returns true for native composing events when tracker state is inactive", () => {
+      const terminal = createMockTerminal();
+      const clipboard = createMockClipboard();
+      const postMessage = vi.fn();
+      const deps = createDeps({ terminal, clipboard, postMessage, getIsComposing: vi.fn(() => false) });
+      const handler = createKeyEventHandler(deps);
+
+      const result = handler(makeKeyEvent({ key: "k", metaKey: true, isComposing: true }));
+
+      expect(result).toBe(true);
+      expect(terminal.clear).not.toHaveBeenCalled();
+      expect(terminal.hasSelection).not.toHaveBeenCalled();
+      expect(clipboard.readText).not.toHaveBeenCalled();
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+      expect(postMessage).not.toHaveBeenCalled();
     });
   });
 

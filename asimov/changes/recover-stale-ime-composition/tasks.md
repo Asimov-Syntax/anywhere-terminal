@@ -16,7 +16,7 @@
     4. Retain callbacks and establish a new active successor before invoking each retired callback for same-owner repeated start, matching update, A→B replacement, end→B, blur→B, hidden→B and timeout-recovery→B. After disposal, invoke the retained callback and dispatch later lifecycle events; state stays inactive.
     5. Do not assert native event generations; record the UI Events ordering assumption and same-textarea nonconforming-browser residual from design D1.
 
-- [ ] 1_2 Wire production tracker and native shortcut precedence
+- [x] 1_2 Wire production tracker and native shortcut precedence — verified: pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts src/webview/input/TerminalCompositionIntegration.test.ts src/webview/input/TerminalCaptureOwnership.test.ts src/webview/InputHandler.test.ts && rg -Fq 'getIsComposing: () => terminalCompositionTracker.active' src/webview/main.ts && rg -Fq 'isComposing: () => terminalCompositionTracker.active' src/webview/main.ts && rg -Fq 'const disposeCompositionTracking = terminalCompositionTracker.install(document);' src/webview/main.ts && rg -Fq 'window.addEventListener("pagehide", disposeCompositionTracking, { once: true });' src/webview/main.ts && ! rg -q '^let isComposing\b|document\.addEventListener\("composition(start|update|end)"' src/webview/main.ts exit 0
   - **Deps**: 1_1
   - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,native-composition-signal-precedence}; design.md D1, design.md D2, design.md D4, design.md D5, design.md D6; design.md OBL-1, design.md OBL-3
   - **Boundary**: Preserve capture ownership, active-pane routing, native paste and the independent rename-overlay composition contract.

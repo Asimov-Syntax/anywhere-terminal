@@ -442,6 +442,62 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     expect(harness.postMessage).not.toHaveBeenCalled();
   });
 
+  it("bypasses native composing shortcuts without consuming permitted events", () => {
+    const composing = vi.fn(() => false);
+    const harness = createHarness({ isComposing: composing });
+    const target = document.createElement("button");
+    document.body.append(target);
+    const targetListener = vi.fn();
+    target.addEventListener("keydown", targetListener);
+    const reset = vi.spyOn(ImagePasteDeduper.prototype, "reset");
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const read = vi.fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+
+    const raw = dispatchKey(target, { key: "Enter", shiftKey: true, isComposing: true });
+    const paste = dispatchKey(target, { key: "v", ctrlKey: true, isComposing: true });
+
+    expect(raw.defaultPrevented).toBe(false);
+    expect(paste.defaultPrevented).toBe(false);
+    expect(targetListener).toHaveBeenCalledTimes(2);
+    expect(composing).toHaveBeenCalledTimes(2);
+    expect(reset).not.toHaveBeenCalled();
+    expect(timer).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(harness.resolveTarget).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("consumes modal xterm native composing shortcuts before consulting tracker state", () => {
+    const composing = vi.fn(() => false);
+    const harness = createHarness({ isComposing: composing });
+    const root = document.createElement("div");
+    root.className = "xterm";
+    const helper = document.createElement("textarea");
+    root.append(helper);
+    document.body.append(root);
+    const targetLocal = vi.fn();
+    helper.addEventListener("keydown", targetLocal);
+    semanticModal();
+    const reset = vi.spyOn(ImagePasteDeduper.prototype, "reset");
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const read = vi.fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+
+    const raw = dispatchKey(helper, { key: "Enter", shiftKey: true, isComposing: true });
+    const paste = dispatchKey(helper, { key: "v", ctrlKey: true, isComposing: true });
+
+    expect(raw.defaultPrevented).toBe(true);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(targetLocal).not.toHaveBeenCalled();
+    expect(composing).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(timer).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(harness.resolveTarget).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalled();
+  });
+
   it("consumes modal xterm paste shortcuts before consulting composition", () => {
     const composing = vi.fn(() => true);
     const harness = createHarness({ isComposing: composing });

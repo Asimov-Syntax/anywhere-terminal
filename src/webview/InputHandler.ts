@@ -53,7 +53,7 @@ export function createKeyEventHandler(deps: KeyHandlerDeps): (event: KeyboardEve
     }
 
     // Don't intercept during IME composition
-    if (getIsComposing()) {
+    if (getIsComposing() || event.isComposing) {
       return true;
     }
 
