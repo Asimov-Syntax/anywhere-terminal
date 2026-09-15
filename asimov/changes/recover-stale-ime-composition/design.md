@@ -50,11 +50,11 @@ A legitimate composition may pause beyond 30 seconds. Native event state prevent
 
 #### Contract
 
-`guard-terminal-capture-input` SHALL be archived before this change reaches Gate 2 or begins implementation. This change SHALL reuse its xterm-source classifier and testable production capture adapters, and SHALL then hold the shared `src/webview/main.ts` and `docs/design/keyboard-input.md` leases until completion.
+Archived prerequisite `guard-terminal-capture-input` supplies the xterm-source classifier and testable production capture adapters. This change SHALL reuse them and SHALL hold the shared `src/webview/main.ts` and `docs/design/keyboard-input.md` leases until completion.
 
 #### Rationale
 
-The prerequisite supplies the source boundary and document-capture witness needed for rename isolation and native composition precedence. This is a real semantic and edit-lease dependency, not only merge ordering.
+The archived prerequisite supplies the source boundary and document-capture witness needed for rename isolation and native composition precedence. This was a real semantic and edit-lease dependency, not only merge ordering.
 
 ## Risk Map
 
@@ -74,6 +74,6 @@ The prerequisite supplies the source boundary and document-capture witness neede
 |---|---|---|---|---|---|
 | OBL-1 | Recovery never commits or emits input | Blur, hidden and timeout mutate only tracker state | A recovery callback posts, pastes, dispatches a shortcut or synthesizes completion | X: `src/webview/input/TerminalCompositionTracker.test.ts` — tracker dependencies expose only state and scheduler, while integration spies reject ingress effects | supported — D2 excludes terminal/text dependencies from recovery and integration observes no ingress effect |
 | OBL-2 | Cross-owner events and stale callbacks cannot clear current composition | Native events require current source; application callbacks require current token | Blur/end from A or a retained timer callback clears active B | X: `src/webview/input/TerminalCompositionTracker.test.ts` — run A/B source schedules and directly invoke superseded callbacks | supported — D1 uses the only native correlation available and D3 independently executes application-owned stale work |
-| OBL-3 | Native composing events stay suppressed after timeout | Both production capture adapters and xterm-local handler use `tracker.active || event.isComposing` | Timeout lets an event with `isComposing=true` invoke a shortcut | X: `src/webview/input/TerminalCompositionIntegration.test.ts` and `src/webview/InputHandler.test.ts` — remove native precedence from either layer | unresolved — D4 names both ingress layers, but the prerequisite archive must establish its production adapters before Gate 2 |
+| OBL-3 | Native composing events stay suppressed after timeout | Both production capture adapters and xterm-local handler use `tracker.active || event.isComposing` | Timeout lets an event with `isComposing=true` invoke a shortcut | X: `src/webview/input/TerminalCompositionIntegration.test.ts` and `src/webview/InputHandler.test.ts` — remove native precedence from either layer | unresolved — prerequisite adapters exist; tracker integration and both native-signal witnesses remain unbuilt |
 | OBL-4 | End/reset leaves no effective application deadline | End/reset invalidates the token and cancels the handle | Old callback mutates state after end or a later start | X: `src/webview/input/TerminalCompositionTracker.test.ts` — capture and invoke retired callbacks after end/reset and replacement | supported — application generation is observable through injected scheduler callbacks without claiming native event correlation |
-| OBL-5 | Rename composition remains independent | Non-xterm starts never enter the tracker | Rename lifecycle changes global suppression or recovery affects rename | X: `src/webview/input/TerminalCompositionIntegration.test.ts` with the real rename input plus `src/webview/tabRenameOverlay.test.ts` | unresolved — D1 reuses a prerequisite source boundary that must exist before Gate 2 |
+| OBL-5 | Rename composition remains independent | Non-xterm starts never enter the tracker | Rename lifecycle changes global suppression or recovery affects rename | X: `src/webview/input/TerminalCompositionIntegration.test.ts` with the real rename input plus `src/webview/tabRenameOverlay.test.ts` | unresolved — prerequisite source boundary exists; real rename integration witness remains unbuilt |

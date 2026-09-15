@@ -24,7 +24,7 @@
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts src/webview/input/TerminalCompositionIntegration.test.ts src/webview/InputHandler.test.ts src/webview/tabRenameOverlay.test.ts
   - **Plan**:
     1. Replace the module-level composition boolean and listeners in `src/webview/main.ts` with the tracker, filtering starts through the archived prerequisite classifier and correlating active lifecycle events by source.
-    2. Apply tracker-or-native composition suppression to the prerequisite's production document-capture adapters and add `src/webview/input/TerminalCompositionIntegration.test.ts` for timeout followed by `isComposing=true` Shift+Enter.
+    2. Apply tracker-or-native composition suppression in `src/webview/input/TerminalCaptureOwnership.ts` and add `src/webview/input/TerminalCompositionIntegration.test.ts` for timeout followed by `isComposing=true` Shift+Enter through the production capture adapter.
     3. Extend `src/webview/InputHandler.ts` and `src/webview/InputHandler.test.ts` with independent native-event precedence in the xterm-local layer.
     4. Drive composition events from the real tab-rename input in the integration witness and rerun `src/webview/tabRenameOverlay.test.ts` to prove both local behavior and global non-adoption.
 

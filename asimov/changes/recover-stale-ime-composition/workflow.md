@@ -36,10 +36,10 @@ Planned at: 694ea7b2
 
 Must-nots: no synthetic input/text commit, shortcut dispatch from recovery, stale timer mutation or coupling to tab-rename composition.
 Real-dependency: task 1_2 — the focused integration witnesses both document-capture and xterm-local native composition precedence.
-Dependencies: prerequisite change `guard-terminal-capture-input` must be archived before this change reaches Gate 2 or implementation.
-Delivery order: after the prerequisite archive, this change reuses its xterm-source classifier and production capture adapters while holding the shared `src/webview/main.ts` lease.
+Dependency handback: prerequisite `guard-terminal-capture-input` archived at `asimov/changes/archive/260915-0218-guard-terminal-capture-input/` after cycle 2 round 3 APPROVE. Its exported xterm-source classifier, production capture adapters, modal ownership and native-paste boundaries are available for Gate 2.
+Delivery order: reuse the archived prerequisite's classifier and production capture adapters while holding the shared `src/webview/main.ts` lease.
 Risk acceptance: user selected a 30-second inactivity timeout despite no browser-standard maximum composition duration; native event precedence mitigates premature recovery.
 Knowledge candidate: xterm 6 has no blur/visibility/timeout recovery for the app-owned composing flag | Surprise: VS Code aborts on focused-input blur but defines no wall-clock expiry | Evidence: installed `CompositionHelper.ts`; upstream `TextAreaEditContextInput` | Consumer: plan | Action: use abort-only recovery and preserve native `isComposing` precedence.
 Plan attack: user accepted source qualification, production-adapter witnesses and captured stale-callback testing. Follow-up evidence established that native CompositionEvent has no generation ID and UI Events mandates start→updates→end ordering.
 Oracle disposition: user selected application generations for timer callbacks only; native lifecycle correlates by active xterm source, inactive end is a no-op, and nonconforming same-textarea overlap remains a documented residual.
-Gate 2 blocker: OBL-3 and OBL-5 remain unresolved until `guard-terminal-capture-input` is archived and its required adapters/classifier exist.
+Prior Gate 2 blocker resolved: archived `guard-terminal-capture-input` supplies the required adapters/classifier; OBL-3 and OBL-5 now depend only on this change's planned implementation witnesses.
