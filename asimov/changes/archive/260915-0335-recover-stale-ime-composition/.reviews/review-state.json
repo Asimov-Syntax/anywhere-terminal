@@ -1,0 +1,14 @@
+{
+  "rounds": [
+    {
+      "round": 1,
+      "mode": "discovery",
+      "blocking": 0,
+      "verdict": "WARN",
+      "at": 1789442789922,
+      "elapsedMs": 628624,
+      "specialists": 4
+    }
+  ],
+  "overrides": []
+}

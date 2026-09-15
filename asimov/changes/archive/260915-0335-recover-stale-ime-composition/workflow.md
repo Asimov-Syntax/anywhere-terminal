@@ -15,13 +15,13 @@
 - [x] All tasks done (`tasks.md`)
 - [x] Verify gate: `pnpm run check-types` passed; `pnpm exec biome check src` passed with 7 pre-existing warnings; `pnpm run test:unit` passed — 343 files / 8,270 tests
 - [x] Review done — cycle 1 round 1 WARN; non-gating F001/F002 fixed in `b754da16` and all affected witnesses re-verified
-- [ ] Gate: implementation approved
-- [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
+- [x] Gate: implementation approved — user selected Approve, sync & archive
+- [-] Blueprint sync complete — no blueprint for this change
 
 ## Archive
 
-- [ ] Apply deltas: `bun run asm change apply`
-- [ ] Archive change: `bun run asm change archive`
+- [x] Apply deltas: `bun run asm change apply`
+- [x] Archive change: `bun run asm change archive`
 
 > Commit everything after archive. No box: `archive` ticks its own before the commit exists, and a tick is evidence — git history is the record here.
 
