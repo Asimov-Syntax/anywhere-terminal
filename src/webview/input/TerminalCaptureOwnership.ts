@@ -260,6 +260,9 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       }
       return;
     }
+    if (options.isComposing()) {
+      return;
+    }
     imagePasteDeduper.reset();
     pasteProbeRequestId && options.clipboardImageRequests.abandon(pasteProbeRequestId);
     pasteProbeRequestId = null;
@@ -335,7 +338,12 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
   };
 
   const handlePaste = (event: ClipboardEvent): void => {
-    if (!allowsTerminalCapture(event.target)) {
+    const ownership = terminalCaptureOwnership(event.target);
+    if (ownership !== "allowed") {
+      if (ownership === "modal" && isXtermCaptureTarget(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       return;
     }
     const items = event.clipboardData?.items;

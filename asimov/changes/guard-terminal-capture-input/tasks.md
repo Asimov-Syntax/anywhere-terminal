@@ -73,7 +73,7 @@
 
 ## 3. Close review round 2 findings
 
-- [ ] 3_1 Close round-2 findings
+- [x] 3_1 Close round-2 findings — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: 2_5
   - **Refs**: specs/input-handler/spec.md#{active-modal-xterm-paste-consumption,paste-shortcut-composition-suppression}; design.md D1, design.md D4, design.md D5; design.md OBL-2, design.md OBL-4, design.md OBL-5, design.md OBL-8; .reviews/round-2.md F001, .reviews/round-2.md F006
   - **Boundary**: No no-modal text-paste changes, non-xterm paste mediation, stale-composition recovery, modal lifecycle, focus trap, xterm custom-handler implementation, or clipboard host-protocol changes.

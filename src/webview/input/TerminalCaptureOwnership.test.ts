@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { MAX_PASTE_IMAGE_BYTES } from "../../shared/imagePasteTrigger";
 import type { ClipboardImageOperationKind, LeasedClipboardImageResultMessage } from "../../types/messages";
 import { createKeyEventHandler } from "../InputHandler";
+import { ImagePasteDeduper } from "../imagePasteBridge";
 import { ClipboardImageRequestCoordinator } from "./ClipboardImageRequestCoordinator";
 import { createClipboardImageResultHandler, createTerminalCaptureAdapters } from "./TerminalCaptureOwnership";
 
@@ -87,20 +88,31 @@ function dispatchXtermKey(target: Element, init: KeyboardEventInit, keyCode: num
   return event;
 }
 
-function dispatchPaste(target: Element, clipboardData: DataTransfer | null): Event {
+function dispatchPasteWithGetter(target: Element, getClipboardData: () => DataTransfer | null): Event {
   const event = new Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "clipboardData", { get: () => clipboardData });
+  Object.defineProperty(event, "clipboardData", { get: getClipboardData });
   target.dispatchEvent(event);
   return event;
 }
 
-function imageData(file: File): DataTransfer {
+function dispatchPaste(target: Element, clipboardData: DataTransfer | null): Event {
+  return dispatchPasteWithGetter(target, () => clipboardData);
+}
+
+function textData(text: string): DataTransfer {
+  return {
+    items: { length: 0 },
+    getData: (type: string) => (type === "text/plain" ? text : ""),
+  } as unknown as DataTransfer;
+}
+
+function imageData(file: File, text = ""): DataTransfer {
   return {
     items: {
       0: { type: file.type, getAsFile: () => file },
       length: 1,
     },
-    getData: () => "",
+    getData: (type: string) => (type === "text/plain" ? text : ""),
   } as unknown as DataTransfer;
 }
 
@@ -280,6 +292,191 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     expect(harness.postMessage).toHaveBeenNthCalledWith(1, { type: "input", tabId: "split-pane", data: "\x15" });
     expect(harness.postMessage).toHaveBeenNthCalledWith(2, { type: "input", tabId: "split-pane", data: "\x1b\r" });
     expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ tabId: "root-tab" }));
+    terminal.dispose();
+  });
+
+  it("consumes every modal-denied xterm paste before clipboard inspection or onData", () => {
+    const controlHost = document.createElement("div");
+    document.body.append(controlHost);
+    const controlTerminal = new Terminal();
+    controlTerminal.open(controlHost);
+    const controlPost = vi.fn<(message: unknown) => void>();
+    wireProductionInput(controlTerminal, controlPost, () => false);
+    const controlHelper = controlHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(controlHelper).not.toBeNull();
+
+    dispatchPaste(controlHelper!, imageData(new File(["image"], "shot.png", { type: "image/png" }), "PASTED-TEXT"));
+    expect(controlPost).toHaveBeenCalledWith({ type: "input", tabId: "split-pane", data: "PASTED-TEXT" });
+    controlTerminal.dispose();
+    controlHost.remove();
+
+    const harness = createHarness();
+    const terminalHost = document.createElement("div");
+    document.body.append(terminalHost);
+    const terminal = new Terminal();
+    terminal.open(terminalHost);
+    wireProductionInput(terminal, harness.postMessage, () => false);
+    const helper = terminalHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(helper).not.toBeNull();
+    const laterCapture = vi.fn();
+    const targetLocal = vi.fn();
+    document.addEventListener("paste", laterCapture, true);
+    helper!.addEventListener("paste", targetLocal);
+    captureAdapterCleanups.push(() => {
+      document.removeEventListener("paste", laterCapture, true);
+      helper!.removeEventListener("paste", targetLocal);
+    });
+    semanticModal();
+
+    const imageGetter = vi.fn(() => imageData(new File(["image"], "shot.png", { type: "image/png" }), "PASTED-TEXT"));
+    const imagePaste = dispatchPasteWithGetter(helper!, imageGetter);
+    const textGetter = vi.fn(() => textData("PASTED-TEXT"));
+    const textPaste = dispatchPasteWithGetter(helper!, textGetter);
+
+    expect(imagePaste.defaultPrevented).toBe(true);
+    expect(textPaste.defaultPrevented).toBe(true);
+    expect(imageGetter).not.toHaveBeenCalled();
+    expect(textGetter).not.toHaveBeenCalled();
+    expect(laterCapture).toHaveBeenCalledTimes(2);
+    expect(targetLocal).not.toHaveBeenCalled();
+    expect(harness.resolveTarget).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "input" }));
+    terminal.dispose();
+  });
+
+  it("preserves no-modal xterm image precedence and native text paste", () => {
+    const imageHarness = createHarness({}, ["captured-image"]);
+    const imageHost = document.createElement("div");
+    document.body.append(imageHost);
+    const imageTerminal = new Terminal();
+    imageTerminal.open(imageHost);
+    wireProductionInput(imageTerminal, imageHarness.postMessage, () => false);
+    const imageHelper = imageHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(imageHelper).not.toBeNull();
+
+    const imagePaste = dispatchPaste(
+      imageHelper!,
+      imageData(new File(["image"], "shot.png", { type: "image/png" }), "PASTED-TEXT"),
+    );
+
+    expect(imagePaste.defaultPrevented).toBe(true);
+    expect(imageHarness.resolveTarget).toHaveBeenCalledOnce();
+    expect(imageHarness.postMessage).toHaveBeenCalledWith({
+      type: "clipboardImageAdmission",
+      requestId: "captured-image",
+      tabId: "split-pane",
+      operationKind: "webview-captured",
+    });
+    expect(imageHarness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "input" }));
+    imageTerminal.dispose();
+    imageHost.remove();
+    captureAdapterCleanups.shift()?.();
+
+    const textHarness = createHarness();
+    const textHost = document.createElement("div");
+    document.body.append(textHost);
+    const textTerminal = new Terminal();
+    textTerminal.open(textHost);
+    wireProductionInput(textTerminal, textHarness.postMessage, () => false);
+    const textHelper = textHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(textHelper).not.toBeNull();
+
+    const textPaste = dispatchPaste(textHelper!, textData("PASTED-TEXT"));
+
+    expect(textPaste.defaultPrevented).toBe(false);
+    expect(textHarness.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      { type: "input", tabId: "split-pane", data: "PASTED-TEXT" },
+    ]);
+    expect(textHarness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ tabId: "root-tab" }));
+    textTerminal.dispose();
+  });
+
+  it("preserves modal-internal and external editable paste owners", () => {
+    const harness = createHarness();
+    const modal = semanticModal();
+    const modalInput = document.createElement("input");
+    modal.append(modalInput);
+    const externalInput = document.createElement("textarea");
+    document.body.append(externalInput);
+    const modalTarget = vi.fn();
+    const externalTarget = vi.fn();
+    modalInput.addEventListener("paste", modalTarget);
+    externalInput.addEventListener("paste", externalTarget);
+    const modalGetter = vi.fn(() => textData("modal"));
+    const externalGetter = vi.fn(() => textData("external"));
+
+    const modalPaste = dispatchPasteWithGetter(modalInput, modalGetter);
+    const externalPaste = dispatchPasteWithGetter(externalInput, externalGetter);
+
+    expect(modalPaste.defaultPrevented).toBe(false);
+    expect(externalPaste.defaultPrevented).toBe(false);
+    expect(modalTarget).toHaveBeenCalledOnce();
+    expect(externalTarget).toHaveBeenCalledOnce();
+    expect(modalGetter).not.toHaveBeenCalled();
+    expect(externalGetter).not.toHaveBeenCalled();
+    expect(harness.resolveTarget).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("suppresses permitted paste probes during composition without consuming native paste", () => {
+    const composing = vi.fn(() => true);
+    const harness = createHarness({ isComposing: composing });
+    const target = document.createElement("button");
+    document.body.append(target);
+    const targetListener = vi.fn();
+    target.addEventListener("keydown", targetListener);
+    const reset = vi.spyOn(ImagePasteDeduper.prototype, "reset");
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const read = vi.fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+
+    const event = dispatchKey(target, { key: "v", ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(targetListener).toHaveBeenCalledOnce();
+    expect(composing).toHaveBeenCalledOnce();
+    expect(reset).not.toHaveBeenCalled();
+    expect(timer).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(harness.resolveTarget).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("consumes modal xterm paste shortcuts before consulting composition", () => {
+    const composing = vi.fn(() => true);
+    const harness = createHarness({ isComposing: composing });
+    const terminalHost = document.createElement("div");
+    document.body.append(terminalHost);
+    const terminal = new Terminal();
+    terminal.open(terminalHost);
+    wireProductionInput(terminal, harness.postMessage, composing);
+    const helper = terminalHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(helper).not.toBeNull();
+    const laterCapture = vi.fn();
+    const targetLocal = vi.fn();
+    document.addEventListener("keydown", laterCapture, true);
+    helper!.addEventListener("keydown", targetLocal);
+    captureAdapterCleanups.push(() => {
+      document.removeEventListener("keydown", laterCapture, true);
+      helper!.removeEventListener("keydown", targetLocal);
+    });
+    semanticModal();
+    const reset = vi.spyOn(ImagePasteDeduper.prototype, "reset");
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const read = vi.fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+
+    const event = dispatchXtermKey(helper!, { key: "v", code: "KeyV", ctrlKey: true }, 86);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(laterCapture).toHaveBeenCalledOnce();
+    expect(targetLocal).not.toHaveBeenCalled();
+    expect(composing).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(timer).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(harness.resolveTarget).not.toHaveBeenCalled();
+    expect(harness.postMessage).not.toHaveBeenCalled();
     terminal.dispose();
   });
 
