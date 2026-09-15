@@ -177,6 +177,7 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     const harness = createHarness();
     const editable = document.createElement("input");
     editable.type = "search";
+    editable.className = "file-tree-search-input";
     document.body.append(editable);
     const clipboardData = imageData(new File(["image"], "shot.png", { type: "image/png" }));
     const clipboardDataGetter = vi.fn(() => clipboardData);
@@ -198,6 +199,7 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     expect(paste.defaultPrevented).toBe(false);
 
     const rename = document.createElement("input");
+    rename.className = "vault-row-rename-input";
     document.body.replaceChildren(rename);
     dispatchKey(rename, { key: "Enter", shiftKey: true });
     expect(harness.postMessage).not.toHaveBeenCalled();
@@ -338,16 +340,24 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     terminal.dispose();
   });
 
-  it("preserves active-pane raw shortcuts from non-editable File Tree and Vault surfaces", () => {
+  it("preserves active-pane raw shortcuts from production-shaped File Tree and Vault surfaces", () => {
     const harness = createHarness();
-    const fileTree = document.createElement("button");
-    fileTree.textContent = "File Tree";
-    const vault = document.createElement("button");
-    vault.textContent = "Vault";
+    const fileTree = document.createElement("div");
+    fileTree.setAttribute("role", "button");
+    fileTree.tabIndex = 0;
+    const fileTreeLabel = document.createElement("span");
+    fileTreeLabel.textContent = "File Tree";
+    fileTree.append(fileTreeLabel);
+    const vault = document.createElement("div");
+    vault.setAttribute("role", "option");
+    vault.tabIndex = 0;
+    const vaultLabel = document.createElement("span");
+    vaultLabel.textContent = "Vault";
+    vault.append(vaultLabel);
     document.body.append(fileTree, vault);
 
-    dispatchKey(fileTree, { key: "Enter", shiftKey: true });
-    dispatchKey(vault, { key: "Enter", shiftKey: true });
+    dispatchKey(fileTreeLabel, { key: "Enter", shiftKey: true });
+    dispatchKey(vaultLabel, { key: "Enter", shiftKey: true });
 
     expect(harness.postMessage).toHaveBeenNthCalledWith(1, { type: "input", tabId: "split-pane", data: "\x1b\r" });
     expect(harness.postMessage).toHaveBeenNthCalledWith(2, { type: "input", tabId: "split-pane", data: "\x1b\r" });

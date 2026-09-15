@@ -45,7 +45,7 @@
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
   - **Plan**: `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts` return resolved actions from one classifier; cover text, Enter, arrows, Backspace, paste shortcuts, absent and extra modifiers, and zero modal, composition, pane, and post calls; remove modal-candidate array allocation.
 
-- [ ] 2_3 Preserve production-shaped non-editable surface continuity
+- [x] 2_3 Preserve production-shaped non-editable surface continuity — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: 2_2
   - **Refs**: specs/input-handler/spec.md#non-editable-global-shortcut-continuity; design.md D6; design.md OBL-3
   - **Boundary**: No File Tree, Vault, editable-owner, or active-pane implementation changes.
