@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_PASTE_IMAGE_BYTES } from "../../shared/imagePasteTrigger";
 import type { ClipboardImageOperationKind, LeasedClipboardImageResultMessage } from "../../types/messages";
+import { createKeyEventHandler } from "../InputHandler";
 import { ClipboardImageRequestCoordinator } from "./ClipboardImageRequestCoordinator";
 import { createClipboardImageResultHandler, createTerminalCaptureAdapters } from "./TerminalCaptureOwnership";
 
@@ -53,7 +54,7 @@ beforeEach(() => {
 });
 
 function createHarness(
-  overrides: Partial<{ isMac: boolean; isWindows: boolean }> = {},
+  overrides: Partial<{ isMac: boolean; isWindows: boolean; isComposing: () => boolean }> = {},
   requestIds: string[] = ["request-1", "request-2", "request-3"],
 ): Harness {
   const postMessage = vi.fn<(message: unknown) => void>();
@@ -63,7 +64,7 @@ function createHarness(
   const adapter = createTerminalCaptureAdapters({
     isMac: overrides.isMac ?? false,
     isWindows: overrides.isWindows ?? false,
-    isComposing: () => false,
+    isComposing: overrides.isComposing ?? (() => false),
     getActiveTerminalTargetId: resolveTarget,
     getPastedImageStore: () => ({ add: addImage }),
     postMessage,
@@ -75,6 +76,13 @@ function createHarness(
 
 function dispatchKey(target: Element, init: KeyboardEventInit): KeyboardEvent {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function dispatchXtermKey(target: Element, init: KeyboardEventInit, keyCode: number): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  Object.defineProperty(event, "keyCode", { value: keyCode });
   target.dispatchEvent(event);
   return event;
 }
@@ -105,6 +113,24 @@ function semanticModal(attributes: Record<string, string> = {}): HTMLElement {
   }
   document.body.append(dialog);
   return dialog;
+}
+
+function wireProductionInput(
+  terminal: InstanceType<typeof Terminal>,
+  postMessage: (message: unknown) => void,
+  getIsComposing: () => boolean,
+): void {
+  terminal.attachCustomKeyEventHandler(
+    createKeyEventHandler({
+      terminal,
+      clipboard: undefined,
+      postMessage,
+      getActiveTabId: () => "root-tab",
+      getIsComposing,
+      isMac: false,
+    }),
+  );
+  terminal.onData((data) => postMessage({ type: "input", tabId: "split-pane", data }));
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
@@ -195,21 +221,63 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     expect(harness.postMessage).not.toHaveBeenCalled();
   });
 
-  it("denies document capture globally for an active semantic modal even when xterm owns the event target", () => {
-    const harness = createHarness();
+  it("consumes modal-denied xterm shortcuts before production custom-handler and onData emission", () => {
+    const controlHost = document.createElement("div");
+    document.body.append(controlHost);
+    const controlTerminal = new Terminal();
+    controlTerminal.open(controlHost);
+    const controlPost = vi.fn<(message: unknown) => void>();
+    wireProductionInput(controlTerminal, controlPost, () => false);
+    const controlHelper = controlHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(controlHelper).not.toBeNull();
+
+    dispatchXtermKey(controlHelper!, { key: "Enter", code: "Enter", shiftKey: true }, 13);
+    expect(controlPost).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "input", tabId: "split-pane", data: expect.any(String) }),
+    );
+    controlTerminal.dispose();
+    controlHost.remove();
+
+    let composing = false;
+    const harness = createHarness({ isComposing: () => composing });
     const terminalHost = document.createElement("div");
     document.body.append(terminalHost);
     const terminal = new Terminal();
     terminal.open(terminalHost);
+    wireProductionInput(terminal, harness.postMessage, () => composing);
     const helper = terminalHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
     expect(helper).not.toBeNull();
-    semanticModal();
+    const laterCapture = vi.fn();
+    document.addEventListener("keydown", laterCapture, true);
+    captureAdapterCleanups.push(() => document.removeEventListener("keydown", laterCapture, true));
+    const modal = semanticModal();
+    const modalInput = document.createElement("input");
+    modal.append(modalInput);
 
-    const event = dispatchKey(helper!, { key: "Enter", shiftKey: true });
+    const customHandlerEvent = dispatchXtermKey(helper!, { key: "Backspace", code: "Backspace", ctrlKey: true }, 8);
+    const onDataEvent = dispatchXtermKey(helper!, { key: "Enter", code: "Enter", shiftKey: true }, 13);
+    const pasteEvent = dispatchXtermKey(helper!, { key: "v", code: "KeyV", ctrlKey: true }, 86);
+    composing = true;
+    const composingEvent = dispatchXtermKey(helper!, { key: "Backspace", code: "Backspace", ctrlKey: true }, 8);
+    const modalInputEvent = dispatchKey(modalInput, { key: "Backspace", ctrlKey: true });
 
+    expect(customHandlerEvent.defaultPrevented).toBe(true);
+    expect(onDataEvent.defaultPrevented).toBe(true);
+    expect(pasteEvent.defaultPrevented).toBe(true);
+    expect(composingEvent.defaultPrevented).toBe(true);
+    expect(modalInputEvent.defaultPrevented).toBe(false);
+    expect(laterCapture).toHaveBeenCalledTimes(5);
     expect(harness.resolveTarget).not.toHaveBeenCalled();
     expect(harness.postMessage).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(false);
+
+    modal.remove();
+    composing = false;
+    dispatchXtermKey(helper!, { key: "Backspace", code: "Backspace", ctrlKey: true }, 8);
+    dispatchXtermKey(helper!, { key: "Enter", code: "Enter", shiftKey: true }, 13);
+
+    expect(harness.postMessage).toHaveBeenNthCalledWith(1, { type: "input", tabId: "split-pane", data: "\x15" });
+    expect(harness.postMessage).toHaveBeenNthCalledWith(2, { type: "input", tabId: "split-pane", data: "\x1b\r" });
+    expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ tabId: "root-tab" }));
     terminal.dispose();
   });
 

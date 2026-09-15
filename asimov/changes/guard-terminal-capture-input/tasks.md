@@ -27,7 +27,7 @@
 
 ## 2. Close review round 1 findings
 
-- [ ] 2_1 Consume modal-denied owned shortcuts before xterm
+- [x] 2_1 Consume modal-denied owned shortcuts before xterm — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: 1_2
   - **Refs**: specs/input-handler/spec.md#active-modal-capture-ownership; design.md D1, design.md D4; design.md OBL-2, design.md OBL-5; .reviews/round-1.md F001
   - **Boundary**: No xterm custom-handler implementation, modal lifecycle, focus trap, stale-composition recovery, or unowned key behavior changes.

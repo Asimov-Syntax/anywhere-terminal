@@ -69,16 +69,22 @@ function isEditableTarget(target: Element): boolean {
   );
 }
 
+type TerminalCaptureOwnership = "allowed" | "modal" | "editable";
+
+function terminalCaptureOwnership(target: EventTarget | null): TerminalCaptureOwnership {
+  if (hasActiveSemanticModal()) {
+    return "modal";
+  }
+  const element = eventTargetElement(target);
+  return !element || isXtermCaptureTarget(element) || !isEditableTarget(element) ? "allowed" : "editable";
+}
+
 /**
  * Ordered document-capture ownership policy. An active semantic modal owns
  * globally; then real xterm DOM wins over generic editable classification.
  */
 export function allowsTerminalCapture(target: EventTarget | null): boolean {
-  if (hasActiveSemanticModal()) {
-    return false;
-  }
-  const element = eventTargetElement(target);
-  return !element || isXtermCaptureTarget(element) || !isEditableTarget(element);
+  return terminalCaptureOwnership(target) === "allowed";
 }
 
 export interface ClipboardImageResultHandlerOptions {
@@ -151,6 +157,26 @@ export interface TerminalCaptureAdaptersOptions {
   clipboardImageRequests: ClipboardImageRequestCoordinator;
 }
 
+function isOwnedRawShortcut(event: KeyboardEvent, isMac: boolean): boolean {
+  if (event.key === "Enter") {
+    return event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+  }
+  if (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    return event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Backspace";
+  }
+  if (!isMac && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    return event.key === "Backspace";
+  }
+  return (
+    isMac &&
+    event.altKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    (event.key === "ArrowLeft" || event.key === "ArrowRight")
+  );
+}
+
 /**
  * Production adapters for every terminal-directed document-capture ingress.
  * They intentionally share the ownership boundary before resolving a pane or
@@ -189,7 +215,15 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
   };
 
   const handleRawShortcutKeydown = (event: KeyboardEvent): void => {
-    if (!allowsTerminalCapture(event.target) || options.isComposing()) {
+    const ownership = terminalCaptureOwnership(event.target);
+    if (ownership !== "allowed") {
+      if (ownership === "modal" && isXtermCaptureTarget(event.target) && isOwnedRawShortcut(event, options.isMac)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (options.isComposing()) {
       return;
     }
     const targetId = options.getActiveTerminalTargetId();
@@ -255,7 +289,15 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
   };
 
   const handlePasteShortcutKeydown = (event: KeyboardEvent): void => {
-    if (!isPasteShortcut(event, options.isMac) || !allowsTerminalCapture(event.target)) {
+    if (!isPasteShortcut(event, options.isMac)) {
+      return;
+    }
+    const ownership = terminalCaptureOwnership(event.target);
+    if (ownership !== "allowed") {
+      if (ownership === "modal" && isXtermCaptureTarget(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       return;
     }
     imagePasteDeduper.reset();
