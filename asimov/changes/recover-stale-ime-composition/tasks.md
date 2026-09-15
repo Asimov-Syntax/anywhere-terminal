@@ -2,7 +2,7 @@
 
 ## 1. Own and recover global composition state
 
-- [ ] 1_1 Track current xterm composition and application recovery tokens
+- [x] 1_1 Track current xterm composition and application recovery tokens — verified: pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts exit 0
   - **Deps**: none
   - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,composition-owner-correlation,recovery-callback-generation,stale-ime-composition-recovery,ime-recovery-is-abort-only}; design.md D1, design.md D2, design.md D3, design.md D5; design.md OBL-1, design.md OBL-2, design.md OBL-4, design.md OBL-5
   - **Boundary**: No xterm internal composition, tab-rename state, terminal input or text-commit behavior changes.
