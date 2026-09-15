@@ -54,7 +54,7 @@
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
   - **Plan**: `src/webview/input/TerminalCaptureOwnership.test.ts` replaces native-button-only evidence with nested focusable `role="button"` and `role="option"` owners while retaining real search and rename denial shapes.
 
-- [ ] 2_4 Route capture through the shared active-pane resolver
+- [x] 2_4 Route capture through the shared active-pane resolver — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts && rg -q 'getActiveTerminalTargetId: getActivePaneId' src/webview/main.ts exit 0
   - **Deps**: 2_3
   - **Refs**: specs/input-handler/spec.md#non-editable-global-shortcut-continuity; design.md D3, design.md D4; design.md OBL-7; .reviews/round-1.md F004
   - **Boundary**: No active-pane selection, root fallback, navigation state, or generic input routing change.

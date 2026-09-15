@@ -1444,10 +1444,7 @@ function bootstrap(): void {
     isMac,
     isWindows,
     isComposing: () => isComposing,
-    getActiveTerminalTargetId: () => {
-      const tabId = store.activeTabId;
-      return tabId ? (store.tabActivePaneIds.get(tabId) ?? tabId) : null;
-    },
+    getActiveTerminalTargetId: getActivePaneId,
     getPastedImageStore: (targetId) => factory.getPastedImageStore(targetId),
     postMessage: (message) => vscode.postMessage(message),
     clipboardImageRequests,
