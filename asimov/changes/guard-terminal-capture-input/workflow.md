@@ -14,7 +14,7 @@
 
 - [x] All tasks done (`tasks.md`) — round-2 remediation complete
 - [x] Verify gate: type check / lint / test observed passing — `check-types` exit 0; `biome check src` exit 0 with 7 pre-existing warnings; `test:unit` 341 files / 8,252 tests passed
-- [ ] Review done — cycle 2 round 2 BLOCK; F001 recurrence accepted, F006 returned to plan, F005 audit backlog
+- [x] Review done — cycle 2 round 3 APPROVE; F001/F006 fixed, F005 audit backlog retained
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
 
@@ -61,3 +61,4 @@ Final round-2 plan attack: APPROVE — OBL-1/3/6/7 supported on baseline; OBL-2/
 Round-2 remediation commits: `917cb2db` task 3_1; `4766e7d3` task 3_2.
 Primary flow after round-2 remediation: `TerminalCaptureOwnership.test.ts` 26/26 passed. Installed xterm proves image-plus-text reaches genuine `onData` without capture; modal xterm image-plus-text and text-only paste are consumed before `clipboardData` inspection and target delivery; no-modal image precedence and native text paste remain; modal-internal/external editable paste remains native; permitted composition performs zero probe work without consuming; modal+composition consumes before consulting composition.
 Witnesses after round-2 remediation: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass; OBL-5 pass; OBL-6 pass; OBL-7 pass; OBL-8 pass. Static shared resolver check passes. Final gate: `check-types` exit 0; `biome check src` exit 0 with 7 untouched warnings; `test:unit` 341 files / 8,252 tests passed.
+Review cycle 2 round 3: APPROVE — final arbiter reproduced 26/26 focused ownership tests and static resolver evidence, closed F001/F006, retained F002/F003/F004 fixes, and kept F005 as clipboard correlation/serialization audit backlog with no new Reach. OBL-1 through OBL-8 supported; 0 blockers, 0 warnings, 0 suggestions.
