@@ -41,7 +41,7 @@
     2. Prove A and its deadline remain unchanged; rename Enter and blur remain locally suppressed during composition; no terminal ingress occurs; rename commits normally only after its own native end.
     3. Retain `src/webview/tabRenameOverlay.test.ts` as the local-contract witness and change it only if integration requires a non-vacuous production shape.
 
-- [ ] 1_4 Reconcile IME lifecycle documentation
+- [x] 1_4 Reconcile IME lifecycle documentation — verified: manual — Reviewed docs/design/keyboard-input.md against the implemented tracker, capture adapters, xterm-local handler, production wiring, recovery lifecycle, generation safety, and rename integration witness.
   - **Deps**: 1_3
   - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,composition-owner-correlation,recovery-callback-generation,stale-ime-composition-recovery,ime-recovery-is-abort-only,native-composition-signal-precedence}; design.md D1, design.md D2, design.md D3, design.md D4, design.md D5, design.md D6; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:

@@ -33,7 +33,7 @@ Raw and paste-shortcut keydowns first classify supported shapes from event field
 
 A modal-denied recognized keydown or paste from xterm calls `preventDefault()` and `stopPropagation()` before xterm's target-local handlers. Paste is consumed before reading `clipboardData`, so text-only and multi-format payloads are equally blocked behind the modal. `stopPropagation()` still permits later capture listeners on the same document node; `stopImmediatePropagation()` is not used. No-modal paste, paste into a modal input, and external editable paste remain unchanged (`TerminalCaptureOwnership.ts:225-277,340-355`).
 
-For a permitted paste-shortcut keydown, active composition returns after ownership but before dedupe reset, pane resolution or timer creation. It does not prevent default or propagation, so native paste remains available. Modal-denied xterm ownership is earlier and still consumes even if composition state is active (`TerminalCaptureOwnership.ts:251-277`).
+For a permitted paste-shortcut keydown, either active tracker state or `event.isComposing` returns after ownership but before dedupe reset, pane resolution or timer creation. It does not prevent default or propagation, so native paste remains available. Modal-denied xterm ownership is earlier and still consumes composing events (`TerminalCaptureOwnership.ts:251-277`).
 
 The raw shortcut adapter receives `getActivePaneId` itself from `main.ts`, then resolves the focused split pane if one exists, else the root tab. A tab with no target aborts the handler (`main.ts:269-275,1443-1451`; `TerminalCaptureOwnership.ts:225-249`).
 
@@ -63,7 +63,7 @@ Allowed claimed branches post the resolved raw PTY data, then call `preventDefau
 flowchart TD
     A["KeyboardEvent from xterm"] --> B{"event.type === 'keydown'?"}
     B -->|"no (keyup)"| C["return true"]
-    B -->|yes| D{"getIsComposing()?"}
+    B -->|yes| D{"tracker active or<br/>event.isComposing?"}
     D -->|yes| E["return true — never interrupt IME"]
     D -->|no| S{"key === 'Escape'?"}
     S -->|"yes + hasSelection"| T["clearSelection(); return false"]
@@ -160,7 +160,7 @@ Text paste remains on xterm's native path. Image handling covers exactly three h
 2. a Windows OS-clipboard image read followed by a terminal trigger;
 3. the preview work attached to macOS Ctrl+V, including browser probing and host fallback read.
 
-The shared capture adapters decide this split only after document-capture ownership allows the event. A modal-denied paste shortcut or paste event from xterm is consumed before native target handling; the paste event is blocked before `clipboardData` inspection, so accompanying text cannot reach `onData`. Modal-internal and external editable paste remains native. Without a modal, text-only xterm paste remains on xterm's native path, while image-bearing paste keeps image precedence and suppresses accompanying text. Active composition suppresses only delayed image-probe setup and does not consume native paste. Deferred work rechecks modal ownership before each effect.
+The shared capture adapters decide this split only after document-capture ownership allows the event. A modal-denied paste shortcut or paste event from xterm is consumed before native target handling; the paste event is blocked before `clipboardData` inspection, so accompanying text cannot reach `onData`. Modal-internal and external editable paste remains native. Without a modal, text-only xterm paste remains on xterm's native path, while image-bearing paste keeps image precedence and suppresses accompanying text. Active tracker state or native `event.isComposing` suppresses only delayed image-probe setup and does not consume native paste. Deferred work rechecks modal ownership before each effect.
 
 ### 6.1 Admission and grant
 
@@ -227,44 +227,52 @@ Keeping text on xterm's native path matches VS Code's built-in terminal and avoi
 
 ### Problem
 
-IMEs (CJK and other complex scripts) compose one character from several keystrokes. Intercepting shortcuts mid-composition breaks the input.
+IMEs (CJK and other complex scripts) compose one character from several keystrokes. Intercepting shortcuts mid-composition breaks the input; a missed native end event can also leave application shortcut suppression stuck indefinitely.
 
-### State Tracking
+### Terminal-owned state
 
-`isComposing` is a single module-level flag in `main.ts:115`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1432-1437`).
+`main.ts` constructs one webview-lifetime `TerminalCompositionTracker`. The same `active` getter feeds `TerminalFactory` and the document-capture adapters, and `bootstrap()` installs the tracker's lifecycle listeners. The returned disposer is registered on `pagehide` (`main.ts`; `input/TerminalCompositionTracker.ts`).
 
-Both keydown layers consult it:
+Only a `compositionstart` whose exact initiating element is inside `.xterm` can establish ownership. While active, `compositionupdate`, `compositionend`, and capture-phase `blur` affect state only when their target is that exact element. Composition from search, rename, modal, or any other non-xterm input cannot adopt or clear the terminal owner.
+
+The tracker registers document `compositionstart`, `compositionupdate`, `compositionend`, capture-phase `blur`, and `visibilitychange`. A matching start or update arms a fresh 30-second inactivity deadline. Matching end clears normally; matching owner blur, a hidden-document transition, or deadline expiry abandons only the application-owned suppression state. Visible-document transitions and unrelated-owner events do nothing.
+
+Every arm or invalidation advances an application generation and cancels the prior timer handle. A retained callback checks its captured generation and active state before clearing, so it cannot mutate a successor composition. Disposal removes every listener, cancels and invalidates the deadline, clears ownership, and makes later lifecycle calls inert. Native composition events have no application generation because `CompositionEvent` exposes no correlation identifier.
+
+Recovery is abort-only: it never commits text, posts terminal input, dispatches a key or shortcut, or synthesizes `compositionend`. xterm/browser input events remain the only route by which composed text reaches `onData`.
+
+### Shortcut precedence
+
+All three terminal shortcut paths bypass application handling when either the shared tracker is active or the individual `KeyboardEvent.isComposing` value is true:
 
 | Consumer | Behaviour | Cite |
 |---|---|---|
-| Document raw-shortcut capture | After classification and ownership, returns before pane resolution or input | `input/TerminalCaptureOwnership.ts:225-249` |
-| Document paste-shortcut capture | After classification and ownership, returns before dedupe, pane or probe timer without consuming native paste | `input/TerminalCaptureOwnership.ts:251-277` |
-| xterm key handler | Returns `true` through injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:190-199` |
+| Document raw-shortcut capture | After classification and ownership, returns before pane resolution or input | `input/TerminalCaptureOwnership.ts` |
+| Document paste-shortcut capture | After classification and ownership, returns before dedupe, pane or probe timer without consuming native paste | `input/TerminalCaptureOwnership.ts` |
+| xterm key handler | Returns `true` before selection, clipboard, clear, or message effects | `InputHandler.ts` |
 
 ```mermaid
 sequenceDiagram
     actor User
     participant DOM as DOM Events
-    participant M as main.ts
+    participant T as TerminalCompositionTracker
+    participant H as Shortcut handlers
     participant XT as xterm.js
 
-    User->>DOM: start typing CJK
-    DOM->>M: compositionstart → isComposing = true
-    Note over M: allowed raw shortcuts and image probes return;<br>native paste remains unconsumed;<br>xterm handler returns true for every key
-    User->>DOM: select final character
-    DOM->>M: compositionend → isComposing = false
-    DOM->>XT: input event with composed text → onData
+    User->>DOM: compositionstart on xterm textarea
+    DOM->>T: adopt exact owner; arm generation deadline
+    User->>H: composing keydown
+    H->>H: tracker active or event.isComposing → bypass
+    User->>DOM: matching compositionupdate
+    DOM->>T: refresh generation deadline
+    User->>DOM: matching compositionend
+    DOM->>T: clear owner and deadline
+    DOM->>XT: browser input with composed text → onData
 ```
 
-An active modal remains authoritative before these guards: a recognized xterm-origin shortcut is consumed even when application composition state is true. A paste event targeting xterm is likewise consumed before clipboard inspection. Paste into an input inside the modal is not intercepted.
+The per-event native signal remains authoritative after the accepted 30-second application timeout, so a legitimate long-running composition still cannot become a terminal shortcut. Modal ownership remains earlier than both composition guards: a recognized xterm-origin keydown is consumed behind an active modal even when natively composing. A paste event targeting xterm is likewise consumed before clipboard inspection; paste into a modal input remains native.
 
-| Without IME tracking | With IME tracking |
-|---|---|
-| `n` in `ni` (你) hits the shortcut switch | `n` passes through untouched |
-| IME can be interrupted | IME completes normally |
-| Garbled or missing input | 你 appears correctly |
-
-Dead-key sequences (Option+e then a → á) go through the same `compositionstart`/`compositionend` pair and are covered by the same guard.
+Dead-key sequences (Option+e then a → á) use the same browser composition lifecycle and guards. The one recorded residual is a nonconforming browser that overlaps sessions on the same textarea and emits an old late `compositionend`; the platform exposes no identity that could distinguish that event.
 
 ---
 
@@ -279,7 +287,7 @@ While the tab-rename input is open (double-click a tab), the shared capture poli
 | anything else | `stopPropagation()` only — the character still lands in the input | `:105-107` |
 | `blur` | `commit()` unless composing | `:110-115` |
 
-The overlay carries its **own** `composing` flag, fed by `compositionstart` / `compositionend` on the input element (`:116-121`) — independent of `main.ts`'s module-level `isComposing`. Enter and blur both check it, so an IME's confirmation Enter does not commit a half-composed name.
+The overlay carries its **own** `composing` flag, fed by `compositionstart` / `compositionend` on the input element (`:116-121`). Its bubbling lifecycle is ignored by the terminal tracker because the rename input is outside `.xterm`; it neither replaces a stale terminal owner nor refreshes that owner's deadline. Enter and blur both consult the overlay-local flag, so an IME's confirmation Enter does not commit a half-composed name. After the rename's native end, Enter commits normally without changing terminal composition ownership.
 
 `commit()`/`cancel()` are idempotency-guarded via `state.finalized` (`:48`, set at `:178,202,212`), which is why `Enter` (commit) followed by the resulting `blur` (commit) fires only once. The committed value is the **raw** input string; normalization happens host-side (`:25`).
 
@@ -429,7 +437,7 @@ Pasted text flows through xterm's native paste → `onData` → `postMessage` �
 Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets through the shared active-pane resolver. An active modal denies globally: recognized xterm-origin keydowns and every xterm-targeted paste are consumed before target-local handling. Paste targeting a modal input or other non-xterm editable owner is left untouched (`input/TerminalCaptureOwnership.ts:26-89,225-277,340-355`; `main.ts:269-275,1443-1451`).
 
 ### 4. Paste shortcut during active composition
-The paste-shortcut capture adapter performs ownership first. If ownership permits but `isComposing` is true, it returns before dedupe reset, pane resolution and probe scheduling without preventing the event; native paste behavior remains available. If a modal owns an xterm-origin shortcut, modal consumption occurs first and the composition getter is not consulted (`TerminalCaptureOwnership.ts:251-277`).
+The paste-shortcut capture adapter performs ownership first. If ownership permits but the shared tracker is active or `event.isComposing` is true, it returns before dedupe reset, pane resolution and probe scheduling without preventing the event; native paste behavior remains available. If a modal owns an xterm-origin shortcut, modal consumption occurs first and neither composition guard is consulted (`TerminalCaptureOwnership.ts:251-277`).
 
 ### 5. Split panes and `Cmd+K`
 `createKeyEventHandler` receives `getActiveTabId: () => this.store.activeTabId` (`TerminalFactory.ts:194`) — the **root tab** id, not the active pane id. `terminal.clear()` correctly affects the focused pane's own terminal (the handler is per-instance), but the accompanying `{type:'clear', tabId}` names the root tab, so the host clears the root session's scrollback cache (`TerminalViewProvider.ts:1273-1276`). In a split, this is a mismatch. See §12.
@@ -478,8 +486,9 @@ interface TerminalLike {                            // InputHandler.ts:17
 |---|---|
 | `src/webview/input/TerminalCaptureOwnership.ts` | Layer-1 ownership policy, capture adapters and modal-gated clipboard-image settlement |
 | `src/webview/input/ClipboardImageRequestCoordinator.ts` | Provisional work, admission/grant deadlines, result validation and single settlement |
-| `src/webview/InputHandler.ts` | `createKeyEventHandler()` factory — layer 2 |
-| `src/webview/main.ts` | Composition tracking, coordinator/result wiring, layer-1 installation and layer-3 tab cycling |
+| `src/webview/InputHandler.ts` | `createKeyEventHandler()` factory — layer 2 and native per-event composition guard |
+| `src/webview/input/TerminalCompositionTracker.ts` | Xterm-source ownership, lifecycle installation, recovery generations and abort-only stale recovery |
+| `src/webview/main.ts` | Shared tracker identity, coordinator/result wiring, layer-1 installation and layer-3 tab cycling |
 | `src/webview/imagePasteBridge.ts` | Clipboard-image extraction plus post-grant probing, normalization and encoding |
 | `src/providers/ClipboardImageOperationQueue.ts` | Activation FIFO, capacity/deadlines, retained trigger and atomic settlement |
 | `src/providers/TerminalViewProvider.ts`, `TerminalEditorProvider.ts` | Admission authority, queue preparation and origin lifecycle routing |
@@ -491,8 +500,8 @@ interface TerminalLike {                            // InputHandler.ts:17
 | `src/webview/imagePasteBridge.ts:47` | `isPasteShortcut()` |
 
 ### Dependencies
-- Browser APIs — `navigator.clipboard` (via injected `ClipboardProvider`), `navigator.platform`
-- IME state via injected `getIsComposing()`
+- Browser APIs — `navigator.clipboard` (via injected `ClipboardProvider`), `navigator.platform`, composition/focus/visibility events, and `KeyboardEvent.isComposing`
+- Shared terminal IME state via injected `getIsComposing()`
 
 ### Dependents
 - `TerminalFactory.attachInputHandler()` — builds and attaches the handler per terminal (`TerminalFactory.ts:189-210`)
