@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`) — round-2 remediation pending
-- [ ] Verify gate — prior evidence superseded by round-2 remediation
+- [x] All tasks done (`tasks.md`) — round-2 remediation complete
+- [x] Verify gate: type check / lint / test observed passing — `check-types` exit 0; `biome check src` exit 0 with 7 pre-existing warnings; `test:unit` 341 files / 8,252 tests passed
 - [ ] Review done — cycle 2 round 2 BLOCK; F001 recurrence accepted, F006 returned to plan, F005 audit backlog
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -58,3 +58,6 @@ Review cycle 2 round 2: BLOCK — F001 recurred at the image-bearing paste event
 Round-2 user decisions: selected the recommended composition gate — after ownership and modal consumption, active composition suppresses only delayed clipboard-image probe setup while native paste remains unconsumed; then approved consuming every xterm-targeted paste while a semantic modal is active, because payload kind cannot be known before the required no-inspection boundary. No-modal paste, modal-internal/external-editable paste, and stale-composition recovery remain unchanged. F001/F006 share one close-round task.
 Review handback: cycle 2 round 2 F001/F006 accepted for one local remediation task; F005 remains audit backlog under the archived clipboard correlation/serialization owner.
 Final round-2 plan attack: APPROVE — OBL-1/3/6/7 supported on baseline; OBL-2/4/5/8 have feasible non-vacuous task 3_1 closure. The witness distinguishes modal under-consumption, overbroad paste suppression, no-modal text/image preservation, non-xterm editable preservation, propagation order, no clipboard inspection, and composition zero-work behavior within the existing source/test lease.
+Round-2 remediation commits: `917cb2db` task 3_1; `4766e7d3` task 3_2.
+Primary flow after round-2 remediation: `TerminalCaptureOwnership.test.ts` 26/26 passed. Installed xterm proves image-plus-text reaches genuine `onData` without capture; modal xterm image-plus-text and text-only paste are consumed before `clipboardData` inspection and target delivery; no-modal image precedence and native text paste remain; modal-internal/external editable paste remains native; permitted composition performs zero probe work without consuming; modal+composition consumes before consulting composition.
+Witnesses after round-2 remediation: OBL-1 pass; OBL-2 pass; OBL-3 pass; OBL-4 pass; OBL-5 pass; OBL-6 pass; OBL-7 pass; OBL-8 pass. Static shared resolver check passes. Final gate: `check-types` exit 0; `biome check src` exit 0 with 7 untouched warnings; `test:unit` 341 files / 8,252 tests passed.
