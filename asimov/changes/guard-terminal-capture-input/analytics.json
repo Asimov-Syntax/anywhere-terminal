@@ -44,8 +44,44 @@
         }
       ],
       "firstAt": 1789292699531,
-      "lastAt": 1789432338395,
+      "lastAt": 1789436223506,
       "buckets": [
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-oracle",
+          "model": "gpt-5.6-sol",
+          "messages": 20,
+          "inputTokens": 77087,
+          "outputTokens": 14591,
+          "reasoningTokens": 10681,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 843264,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "build",
+          "agent": "asm-build-filler",
+          "model": "claude-sonnet-5",
+          "messages": 20,
+          "inputTokens": 40,
+          "outputTokens": 6804,
+          "reasoningTokens": 5349,
+          "cacheWriteTokens": 108650,
+          "cacheReadTokens": 783758,
+          "extra": {
+            "cacheWrite5mTokens": 108650,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
         {
           "runtime": "claude",
           "phase": "plan",
@@ -141,12 +177,12 @@
           "phase": "plan",
           "agent": "main",
           "model": "gpt-5.6-sol",
-          "messages": 39,
-          "inputTokens": 353241,
-          "outputTokens": 18589,
-          "reasoningTokens": 12535,
+          "messages": 90,
+          "inputTokens": 408955,
+          "outputTokens": 33236,
+          "reasoningTokens": 17908,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 5346048,
+          "cacheReadTokens": 14897792,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -275,24 +311,6 @@
           "cacheReadTokens": 2453504,
           "extra": {
             "cacheWrite5mTokens": 0,
-            "cacheWrite1hTokens": 0,
-            "webSearchRequests": 0,
-            "webFetchRequests": 0
-          }
-        },
-        {
-          "runtime": "claude",
-          "phase": "build",
-          "agent": "asm-build-filler",
-          "model": "claude-sonnet-5",
-          "messages": 20,
-          "inputTokens": 40,
-          "outputTokens": 6804,
-          "reasoningTokens": 5349,
-          "cacheWriteTokens": 108650,
-          "cacheReadTokens": 783758,
-          "extra": {
-            "cacheWrite5mTokens": 108650,
             "cacheWrite1hTokens": 0,
             "webSearchRequests": 0,
             "webFetchRequests": 0

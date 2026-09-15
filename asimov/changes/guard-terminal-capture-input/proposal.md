@@ -13,7 +13,7 @@ M (≤3d, including the prerequisite delivery)
 ### In scope
 
 - One ownership policy for terminal-directed document-capture shortcuts and clipboard-image probes.
-- Consume modal-denied terminal-producing xterm ingress, including recognized keydowns and image-bearing paste events, before xterm-local handlers can emit input.
+- Consume modal-denied terminal-producing xterm ingress, including recognized keydowns and every paste event targeting xterm, before xterm-local handlers can emit input.
 - Suppress delayed clipboard-image probe setup during active composition after ownership, without consuming native paste.
 - Preserve xterm input without a modal, including its helper textarea.
 - Preserve active-pane shortcuts from non-editable File Tree and Vault surfaces through the shared pane resolver.
@@ -23,15 +23,15 @@ M (≤3d, including the prerequisite delivery)
 
 ### Out of scope
 
-- Terminal-local key behavior that does not overlap a document-capture shortcut or image-bearing paste ingress.
-- Broad text-paste mediation, stale-composition recovery, tab cycling, modal construction, focus-trap behavior, or active-pane selection.
+- Terminal-local key behavior that does not overlap a document-capture shortcut or modal-denied xterm paste ingress.
+- No-modal text-paste changes, non-xterm paste mediation, stale-composition recovery, tab cycling, modal construction, focus-trap behavior, or active-pane selection.
 - Host correlation protocol implementation, owned by prerequisite `correlate-clipboard-image-commit`.
 - Terminal keybinding configuration or general event-dispatch refactoring.
 
 ### Must not
 
 - Classify xterm's helper textarea as an external editable owner.
-- Let a modal-denied recognized shortcut or image-bearing paste reach xterm-local input handling.
+- Let a modal-denied recognized shortcut or paste event reach xterm-local input handling.
 - Consume native editable or modal-internal behavior unnecessarily.
 - Consume native paste merely because application composition is active.
 - Route an allowed shortcut to the root tab when an active split pane exists.

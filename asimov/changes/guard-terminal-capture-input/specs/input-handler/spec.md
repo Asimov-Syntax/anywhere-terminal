@@ -6,7 +6,7 @@ While a connected, non-hidden modal dialog marked `aria-modal="true"` is active,
 
 ### Requirement: Active Modal Xterm Paste Consumption
 
-An image-bearing paste event originating in xterm while a semantic modal is active MUST be consumed before clipboard inspection. Any accompanying text MUST NOT reach xterm input. Modal-internal and external editable paste owners MUST remain non-consuming.
+Every paste event originating in xterm while a semantic modal is active MUST be consumed before clipboard inspection. No pasted payload may reach xterm input. No-modal paste and modal-internal or external-editable paste MUST remain unchanged.
 
 ### Requirement: Xterm and Editable Capture Ownership
 

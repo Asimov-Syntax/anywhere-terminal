@@ -76,15 +76,18 @@
 - [ ] 3_1 Close round-2 findings
   - **Deps**: 2_5
   - **Refs**: specs/input-handler/spec.md#{active-modal-xterm-paste-consumption,paste-shortcut-composition-suppression}; design.md D1, design.md D4, design.md D5; design.md OBL-2, design.md OBL-4, design.md OBL-5, design.md OBL-8; .reviews/round-2.md F001, .reviews/round-2.md F006
-  - **Boundary**: No broad text-paste mediation, stale-composition recovery, modal lifecycle, focus trap, xterm custom-handler implementation, or clipboard host-protocol changes.
+  - **Boundary**: No no-modal text-paste changes, non-xterm paste mediation, stale-composition recovery, modal lifecycle, focus trap, xterm custom-handler implementation, or clipboard host-protocol changes.
   - **Acceptance**:
     - Outcome: Round-2 paste ingress obeys modal ownership and composition suppression.
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
   - **Plan**:
-    1. In `src/webview/input/TerminalCaptureOwnership.ts`, retain the full paste-event ownership result; consume only modal-denied xterm origins before reading `clipboardData`, while leaving modal-internal and external editable owners non-consuming.
+    1. In `src/webview/input/TerminalCaptureOwnership.ts`, retain the full paste-event ownership result; consume every modal-denied xterm paste before reading `clipboardData`, while leaving no-modal, modal-internal, and external-editable paste unchanged.
     2. After a paste-shortcut keydown is ownership-permitted, return on active composition before dedupe reset, pane resolution, timer creation, clipboard access or messaging, without preventing default or propagation.
-    3. In `src/webview/input/TerminalCaptureOwnership.test.ts`, extend the installed-xterm divergent-id witness with an image-plus-text `ClipboardEvent` that genuinely reaches `onData` without capture, is blocked under a modal, preserves later same-document capture, and retains the no-modal positive.
-    4. Add a no-modal active-composition paste-shortcut witness asserting no dedupe-observable timer, pane, clipboard or message effect and `defaultPrevented === false`; retain modal+composition consumption.
+    3. In `src/webview/input/TerminalCaptureOwnership.test.ts`, use a bubbling cancelable `Event("paste")` with structural `clipboardData` because jsdom lacks `ClipboardEvent`. First prove an isolated installed-xterm control emits exact `PASTED-TEXT` through genuine `onData` to `split-pane`.
+    4. Under modal denial, assert the `clipboardData` getter is untouched, `defaultPrevented` is true, a later document-capture listener runs, a target-local listener does not, and neither root nor pane receives an exact `input` message. Also prove a text-only xterm paste is consumed.
+    5. With no modal, assert the same image-plus-text paste resolves `split-pane`, posts exact metadata-only `webview-captured` admission, is consumed by capture, and does not emit `PASTED-TEXT` through xterm.
+    6. For no-modal active composition, spy on `ImagePasteDeduper.prototype.reset` and assert the paste-shortcut keydown remains unconsumed, reaches a later listener on the event target or during bubbling, calls the composition getter, and performs no reset, pane, timer, clipboard, or adapter-message work.
+    7. Add modal-plus-composition paste-shortcut from the installed xterm helper; assert it is consumed before target delivery, later same-document capture still runs, the composition getter is not called, and no reset, pane, timer, clipboard, or adapter-message work occurs.
 
 - [ ] 3_2 Reconcile round-2 keyboard documentation
   - **Deps**: 3_1
