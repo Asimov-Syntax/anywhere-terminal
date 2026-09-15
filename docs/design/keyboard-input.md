@@ -12,7 +12,7 @@ Keyboard input reaches the shell through **three** layers, in this order:
 
 Anything none of them claims falls through to xterm → `onData` → `postMessage({type:'input'})` → `pty.write()`.
 
-Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. A recognized shortcut from xterm is consumed during modal ownership so neither the custom handler nor xterm's `onData` path can act behind the modal. The shared policy, adapters and correlated image-result settlement live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
+Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. During modal ownership, recognized keydowns and every paste targeting xterm are consumed before target-local handling, so neither the custom handler nor xterm's `onData` path can act behind the modal. Paste into modal inputs remains native. The shared policy, adapters and correlated image-result settlement live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
 
 ### Reference Sources
 - VS Code: `terminalInstance.ts` (custom key handler, bracketed paste)
@@ -24,14 +24,16 @@ Layer 1 exists because xterm's handler only sees events routed to its own textar
 
 `input/TerminalCaptureOwnership.ts`, installed with `capture: true` from `main.ts`.
 
-Raw and paste-shortcut keydowns first classify supported shapes from event fields alone. Unsupported raw keys return before modal DOM work, composition state, pane routing or messaging. Recognized keydowns and image-bearing paste events then apply one ownership order:
+Raw and paste-shortcut keydowns first classify supported shapes from event fields alone. Unsupported raw keys return before modal DOM work, composition state, pane routing or messaging. Recognized keydowns and all paste events then apply one ownership order:
 
 1. a connected, non-hidden `role="dialog" aria-modal="true"` denies globally;
 2. otherwise xterm ancestry allows, including its helper textarea;
 3. otherwise an external text-editable owner denies;
 4. all other non-editable surfaces preserve the existing global shortcuts.
 
-A modal-denied recognized keydown from xterm calls `preventDefault()` and `stopPropagation()` before xterm's target-local handlers. `stopPropagation()` still permits later capture listeners on the same document node; `stopImmediatePropagation()` is not used. Modal-internal and other editable targets remain non-consuming. This ownership decision precedes composition suppression, so stale or active composition state cannot reopen the xterm path (`TerminalCaptureOwnership.ts:225-274`).
+A modal-denied recognized keydown or paste from xterm calls `preventDefault()` and `stopPropagation()` before xterm's target-local handlers. Paste is consumed before reading `clipboardData`, so text-only and multi-format payloads are equally blocked behind the modal. `stopPropagation()` still permits later capture listeners on the same document node; `stopImmediatePropagation()` is not used. No-modal paste, paste into a modal input, and external editable paste remain unchanged (`TerminalCaptureOwnership.ts:225-277,340-355`).
+
+For a permitted paste-shortcut keydown, active composition returns after ownership but before dedupe reset, pane resolution or timer creation. It does not prevent default or propagation, so native paste remains available. Modal-denied xterm ownership is earlier and still consumes even if composition state is active (`TerminalCaptureOwnership.ts:251-277`).
 
 The raw shortcut adapter receives `getActivePaneId` itself from `main.ts`, then resolves the focused split pane if one exists, else the root tab. A tab with no target aborts the handler (`main.ts:269-275,1443-1451`; `TerminalCaptureOwnership.ts:225-249`).
 
@@ -158,7 +160,7 @@ Text paste remains on xterm's native path. Image handling covers exactly three h
 2. a Windows OS-clipboard image read followed by a terminal trigger;
 3. the preview work attached to macOS Ctrl+V, including browser probing and host fallback read.
 
-The shared capture adapters decide this split only after document-capture ownership allows the event. A modal-denied paste shortcut from xterm is consumed before native target handling; modal-internal and external editable shortcuts remain native. Image-paste denial occurs before clipboard inspection, target lookup, cache mutation or host messages, and deferred work rechecks modal ownership before each effect.
+The shared capture adapters decide this split only after document-capture ownership allows the event. A modal-denied paste shortcut or paste event from xterm is consumed before native target handling; the paste event is blocked before `clipboardData` inspection, so accompanying text cannot reach `onData`. Modal-internal and external editable paste remains native. Without a modal, text-only xterm paste remains on xterm's native path, while image-bearing paste keeps image precedence and suppresses accompanying text. Active composition suppresses only delayed image-probe setup and does not consume native paste. Deferred work rechecks modal ownership before each effect.
 
 ### 6.1 Admission and grant
 
@@ -231,12 +233,13 @@ IMEs (CJK and other complex scripts) compose one character from several keystrok
 
 `isComposing` is a single module-level flag in `main.ts:115`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1432-1437`).
 
-Both raw-key interception layers consult it:
+Both keydown layers consult it:
 
-| Consumer | Cite |
-|---|---|
-| Document capture handler — after shortcut classification and ownership | `input/TerminalCaptureOwnership.ts:225-249` |
-| xterm key handler — via injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:190-199` |
+| Consumer | Behaviour | Cite |
+|---|---|---|
+| Document raw-shortcut capture | After classification and ownership, returns before pane resolution or input | `input/TerminalCaptureOwnership.ts:225-249` |
+| Document paste-shortcut capture | After classification and ownership, returns before dedupe, pane or probe timer without consuming native paste | `input/TerminalCaptureOwnership.ts:251-277` |
+| xterm key handler | Returns `true` through injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:190-199` |
 
 ```mermaid
 sequenceDiagram
@@ -247,13 +250,13 @@ sequenceDiagram
 
     User->>DOM: start typing CJK
     DOM->>M: compositionstart → isComposing = true
-    Note over M: allowed capture shortcuts return;<br>xterm handler returns true for every key
+    Note over M: allowed raw shortcuts and image probes return;<br>native paste remains unconsumed;<br>xterm handler returns true for every key
     User->>DOM: select final character
     DOM->>M: compositionend → isComposing = false
     DOM->>XT: input event with composed text → onData
 ```
 
-An active modal remains authoritative before this guard: a recognized xterm-origin shortcut is consumed even when application composition state is true, so stale composition state cannot expose the terminal behind the modal.
+An active modal remains authoritative before these guards: a recognized xterm-origin shortcut is consumed even when application composition state is true. A paste event targeting xterm is likewise consumed before clipboard inspection. Paste into an input inside the modal is not intercepted.
 
 | Without IME tracking | With IME tracking |
 |---|---|
@@ -307,6 +310,31 @@ sequenceDiagram
 ```
 
 `onData` is suppressed once the session has exited — `TerminalFactory.ts:202-210` checks `instance.exited` before posting.
+
+### Paste while a modal owns input
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant CAP as document capture
+    participant XT as xterm paste listener
+    participant MOD as modal input
+    participant PTY as node-pty
+
+    alt paste targets xterm behind modal
+        User->>CAP: paste event
+        CAP->>CAP: modal + xterm target → preventDefault + stopPropagation
+        Note over CAP: clipboardData is not inspected
+        CAP--xXT: target-local delivery blocked
+        CAP--xPTY: no terminal input
+    else paste targets input inside modal
+        User->>CAP: paste event
+        CAP-->>MOD: event remains native
+        MOD->>MOD: browser inserts clipboard text
+    end
+```
+
+When no modal exists, text-only xterm paste still reaches xterm's native listener and `onData`. Image-bearing paste is consumed by capture and enters the correlated image-admission flow, preserving image precedence over accompanying text.
 
 ### Special key (Arrow Up → history)
 
@@ -398,9 +426,12 @@ There are **no** `anywhereTerminal.macOption*` settings. Both macOS Option-key b
 Pasted text flows through xterm's native paste → `onData` → `postMessage` → `pty.write()`. It is subject to the normal per-session flow control (see `output-buffering.md`); no special handling is needed. Pasted **images** are capped — see `flow-clipboard.md`.
 
 ### 3. Focus is not on the terminal
-Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets through the shared active-pane resolver. An active modal denies globally; recognized xterm-origin keydowns are consumed before xterm, while modal-internal and external text-editable targets are left untouched (`input/TerminalCaptureOwnership.ts:26-89,225-274`; `main.ts:269-275,1443-1451`).
+Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets through the shared active-pane resolver. An active modal denies globally: recognized xterm-origin keydowns and every xterm-targeted paste are consumed before target-local handling. Paste targeting a modal input or other non-xterm editable owner is left untouched (`input/TerminalCaptureOwnership.ts:26-89,225-277,340-355`; `main.ts:269-275,1443-1451`).
 
-### 4. Split panes and `Cmd+K`
+### 4. Paste shortcut during active composition
+The paste-shortcut capture adapter performs ownership first. If ownership permits but `isComposing` is true, it returns before dedupe reset, pane resolution and probe scheduling without preventing the event; native paste behavior remains available. If a modal owns an xterm-origin shortcut, modal consumption occurs first and the composition getter is not consulted (`TerminalCaptureOwnership.ts:251-277`).
+
+### 5. Split panes and `Cmd+K`
 `createKeyEventHandler` receives `getActiveTabId: () => this.store.activeTabId` (`TerminalFactory.ts:194`) — the **root tab** id, not the active pane id. `terminal.clear()` correctly affects the focused pane's own terminal (the handler is per-instance), but the accompanying `{type:'clear', tabId}` names the root tab, so the host clears the root session's scrollback cache (`TerminalViewProvider.ts:1273-1276`). In a split, this is a mismatch. See §12.
 
 ---

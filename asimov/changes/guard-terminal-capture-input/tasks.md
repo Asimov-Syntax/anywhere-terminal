@@ -90,7 +90,7 @@
     7. For no-modal active composition, spy on `ImagePasteDeduper.prototype.reset` and assert the paste-shortcut keydown remains unconsumed, reaches a later listener on the event target or during bubbling, calls the composition getter, and performs no reset, pane, timer, clipboard, or adapter-message work.
     8. Add modal-plus-composition paste-shortcut from the installed xterm helper; assert it is consumed before target delivery, later same-document capture still runs, the composition getter is not called, and no reset, pane, timer, clipboard, or adapter-message work occurs.
 
-- [ ] 3_2 Reconcile round-2 keyboard documentation
+- [x] 3_2 Reconcile round-2 keyboard documentation — verified: manual — Reviewed docs/design/keyboard-input.md against task 3_1 production: documented all-payload modal xterm paste consumption before clipboard inspection, unchanged modal-input/external-editable and no-modal text paste, no-modal image precedence, post-ownership composition suppression without native-paste consumption, ownership-before-composition ordering, end-to-end flow, edge cases, and current source anchors.
   - **Deps**: 3_1
   - **Refs**: specs/input-handler/spec.md#{active-modal-xterm-paste-consumption,paste-shortcut-composition-suppression}; design.md D1, design.md D5; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:
