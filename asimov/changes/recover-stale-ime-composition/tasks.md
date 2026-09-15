@@ -29,7 +29,7 @@
     3. Extend `src/webview/InputHandler.ts` and `src/webview/InputHandler.test.ts` with independent native-event precedence using otherwise intercepted platform-modifier+K while tracker state is inactive; assert no clear, selection, clipboard or message effect.
     4. Through the same production tracker installer, drive owner blur, hidden transition and timeout in `src/webview/input/TerminalCompositionIntegration.test.ts`; assert no post message, xterm `onData`, synthetic input, key event or shortcut dispatch, or synthetic `compositionend`.
 
-- [ ] 1_3 Prove rename isolation through production lifecycle
+- [x] 1_3 Prove rename isolation through production lifecycle — verified: pnpm exec vitest run src/webview/input/TerminalCompositionIntegration.test.ts src/webview/tabRenameOverlay.test.ts exit 0
   - **Deps**: 1_2
   - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,composition-owner-correlation,ime-recovery-is-abort-only}; design.md D1, design.md D2, design.md D5; design.md OBL-1, design.md OBL-5
   - **Boundary**: No tab-rename implementation, commit semantics, focus policy or terminal input behavior changes.

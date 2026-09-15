@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createKeyEventHandler } from "../InputHandler";
 import { ImagePasteDeduper } from "../imagePasteBridge";
+import { hideRenameOverlay, showRenameOverlay } from "../tabRenameOverlay";
 import { ClipboardImageRequestCoordinator } from "./ClipboardImageRequestCoordinator";
 import { createTerminalCaptureAdapters } from "./TerminalCaptureOwnership";
 import {
@@ -74,6 +75,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  hideRenameOverlay();
   for (const dispose of disposals.splice(0)) {
     dispose();
   }
@@ -197,5 +199,89 @@ describe("terminal composition production integration", () => {
     expect(inputEvent).not.toHaveBeenCalled();
     expect(keyEvent).not.toHaveBeenCalled();
     expect(compositionEnd).not.toHaveBeenCalled();
+  });
+
+  it("keeps bubbling rename composition independent from a stale terminal owner", async () => {
+    const scheduler = new RetainedScheduler();
+    const tracker = new TerminalCompositionTracker({ scheduler });
+    disposals.push(tracker.install(document));
+    const postMessage = vi.fn();
+    const adapter = createTerminalCaptureAdapters({
+      isMac: false,
+      isWindows: false,
+      isComposing: () => tracker.active,
+      getActiveTerminalTargetId: () => "pane-1",
+      getPastedImageStore: () => undefined,
+      postMessage,
+      clipboardImageRequests: new ClipboardImageRequestCoordinator(),
+    });
+    disposals.push(adapter.install(document));
+
+    const terminalHost = document.createElement("div");
+    document.body.append(terminalHost);
+    const terminal = new Terminal();
+    terminal.open(terminalHost);
+    disposals.push(() => terminal.dispose());
+    terminal.attachCustomKeyEventHandler(
+      createKeyEventHandler({
+        terminal,
+        clipboard: undefined,
+        postMessage,
+        getActiveTabId: () => "pane-1",
+        getIsComposing: () => tracker.active,
+        isMac: false,
+      }),
+    );
+    const onData = vi.fn();
+    const dataDisposable = terminal.onData(onData);
+    disposals.push(() => dataDisposable.dispose());
+    const terminalOwner = terminalHost.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    expect(terminalOwner).not.toBeNull();
+    terminalOwner!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    const terminalDeadline = scheduler.latest();
+
+    const tabBarEl = document.createElement("div");
+    const targetTabEl = document.createElement("div");
+    const tabName = document.createElement("span");
+    tabName.className = "tab-name";
+    targetTabEl.append(tabName);
+    tabBarEl.append(targetTabEl);
+    document.body.append(tabBarEl);
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    showRenameOverlay({
+      tabBarEl,
+      targetTabEl,
+      initialValue: "Terminal 1",
+      callbacks: { onCommit, onCancel },
+    });
+    await Promise.resolve();
+    const renameInput = document.querySelector<HTMLInputElement>(".tab-rename-overlay");
+    expect(renameInput).not.toBeNull();
+    renameInput!.value = "日本語";
+
+    renameInput!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    renameInput!.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "日本" }));
+    const composingEnter = dispatchKey(renameInput!, { key: "Enter" });
+    renameInput!.dispatchEvent(new FocusEvent("blur", { bubbles: false }));
+
+    expect(composingEnter.defaultPrevented).toBe(true);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(tracker.owner).toBe(terminalOwner);
+    expect(scheduler.scheduled).toHaveLength(1);
+    expect(terminalDeadline.cleared).toBe(false);
+
+    renameInput!.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    dispatchKey(renameInput!, { key: "Enter" });
+
+    expect(onCommit).toHaveBeenCalledOnce();
+    expect(onCommit).toHaveBeenCalledWith("日本語");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(tracker.owner).toBe(terminalOwner);
+    expect(scheduler.scheduled).toHaveLength(1);
+    expect(terminalDeadline.cleared).toBe(false);
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(onData).not.toHaveBeenCalled();
   });
 });
