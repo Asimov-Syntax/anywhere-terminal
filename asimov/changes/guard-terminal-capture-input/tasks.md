@@ -36,7 +36,7 @@
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
   - **Plan**: `src/webview/input/TerminalCaptureOwnership.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts` order ownership before composition; use real production-wired xterm events for modifier+Backspace and genuine `onData`, divergent root and pane ids, later document capture, modal+composition, and no-modal positives. If jsdom cannot produce genuine `onData`, return to planning for a browser witness.
 
-- [ ] 2_2 Resolve raw shortcut actions before ownership work
+- [x] 2_2 Resolve raw shortcut actions before ownership work — verified: pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts exit 0
   - **Deps**: 2_1
   - **Refs**: design.md D5, design.md OBL-6; .reviews/round-1.md F003
   - **Boundary**: No supported shortcut set, paste ownership, modal semantics, or composition behavior change.

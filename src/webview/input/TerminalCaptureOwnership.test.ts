@@ -281,6 +281,46 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
     terminal.dispose();
   });
 
+  it("rejects unsupported raw key shapes before ownership, composition, routing, or effects", () => {
+    const nonMacComposition = vi.fn(() => false);
+    const macComposition = vi.fn(() => false);
+    const nonMac = createHarness({ isComposing: nonMacComposition });
+    const mac = createHarness({ isMac: true, isComposing: macComposition });
+    const modalQuery = vi.spyOn(document, "querySelectorAll");
+    const nonMacEvents: KeyboardEventInit[] = [
+      { key: "a" },
+      { key: "Enter" },
+      { key: "Enter", shiftKey: true, ctrlKey: true },
+      { key: "ArrowLeft" },
+      { key: "ArrowRight", ctrlKey: true },
+      { key: "Backspace" },
+      { key: "Backspace", ctrlKey: true, shiftKey: true },
+      { key: "v", ctrlKey: true },
+    ];
+    const macEvents: KeyboardEventInit[] = [
+      { key: "ArrowLeft" },
+      { key: "ArrowLeft", metaKey: true, shiftKey: true },
+      { key: "ArrowRight", altKey: true, ctrlKey: true },
+      { key: "Backspace", metaKey: true, altKey: true },
+      { key: "v", metaKey: true },
+    ];
+
+    for (const init of nonMacEvents) {
+      nonMac.adapter.handleRawShortcutKeydown(new KeyboardEvent("keydown", init));
+    }
+    for (const init of macEvents) {
+      mac.adapter.handleRawShortcutKeydown(new KeyboardEvent("keydown", init));
+    }
+
+    expect(modalQuery).not.toHaveBeenCalled();
+    expect(nonMacComposition).not.toHaveBeenCalled();
+    expect(macComposition).not.toHaveBeenCalled();
+    expect(nonMac.resolveTarget).not.toHaveBeenCalled();
+    expect(mac.resolveTarget).not.toHaveBeenCalled();
+    expect(nonMac.postMessage).not.toHaveBeenCalled();
+    expect(mac.postMessage).not.toHaveBeenCalled();
+  });
+
   it("allows the installed xterm helper textarea before generic editable denial", () => {
     const harness = createHarness();
     const terminalHost = document.createElement("div");

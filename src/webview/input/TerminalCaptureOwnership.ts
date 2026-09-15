@@ -24,9 +24,12 @@ function isHiddenFromAssistiveTechnology(element: Element): boolean {
 
 /** Whether a visible, connected semantic modal owns all document-capture input. */
 export function hasActiveSemanticModal(documentRoot: Document = document): boolean {
-  return [...documentRoot.querySelectorAll<HTMLElement>('[role~="dialog"][aria-modal="true"]')].some(
-    (dialog) => dialog.isConnected && !isHiddenFromAssistiveTechnology(dialog),
-  );
+  for (const dialog of documentRoot.querySelectorAll<HTMLElement>('[role~="dialog"][aria-modal="true"]')) {
+    if (dialog.isConnected && !isHiddenFromAssistiveTechnology(dialog)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function eventTargetElement(target: EventTarget | null): Element | null {
@@ -157,24 +160,29 @@ export interface TerminalCaptureAdaptersOptions {
   clipboardImageRequests: ClipboardImageRequestCoordinator;
 }
 
-function isOwnedRawShortcut(event: KeyboardEvent, isMac: boolean): boolean {
+function resolveRawShortcutData(event: KeyboardEvent, isMac: boolean): string | null {
   if (event.key === "Enter") {
-    return event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+    return event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey ? "\x1b\r" : null;
   }
   if (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-    return event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Backspace";
+    if (event.key === "ArrowLeft") {
+      return "\x01";
+    }
+    if (event.key === "ArrowRight") {
+      return "\x05";
+    }
+    return event.key === "Backspace" ? "\x15" : null;
   }
   if (!isMac && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    return event.key === "Backspace";
+    return event.key === "Backspace" ? "\x15" : null;
   }
-  return (
-    isMac &&
-    event.altKey &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    (event.key === "ArrowLeft" || event.key === "ArrowRight")
-  );
+  if (isMac && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+    if (event.key === "ArrowLeft") {
+      return "\x1bb";
+    }
+    return event.key === "ArrowRight" ? "\x1bf" : null;
+  }
+  return null;
 }
 
 /**
@@ -215,9 +223,13 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
   };
 
   const handleRawShortcutKeydown = (event: KeyboardEvent): void => {
+    const data = resolveRawShortcutData(event, options.isMac);
+    if (data === null) {
+      return;
+    }
     const ownership = terminalCaptureOwnership(event.target);
     if (ownership !== "allowed") {
-      if (ownership === "modal" && isXtermCaptureTarget(event.target) && isOwnedRawShortcut(event, options.isMac)) {
+      if (ownership === "modal" && isXtermCaptureTarget(event.target)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -231,61 +243,9 @@ export function createTerminalCaptureAdapters(options: TerminalCaptureAdaptersOp
       return;
     }
 
-    if (event.key === "Enter" && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      options.postMessage({ type: "input", tabId: targetId, data: "\x1b\r" });
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
-    if (options.isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-      if (event.key === "ArrowLeft") {
-        options.postMessage({ type: "input", tabId: targetId, data: "\x01" });
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (event.key === "ArrowRight") {
-        options.postMessage({ type: "input", tabId: targetId, data: "\x05" });
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (event.key === "Backspace") {
-        options.postMessage({ type: "input", tabId: targetId, data: "\x15" });
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-    }
-
-    if (
-      !options.isMac &&
-      event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      !event.shiftKey &&
-      event.key === "Backspace"
-    ) {
-      options.postMessage({ type: "input", tabId: targetId, data: "\x15" });
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
-    if (options.isMac && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-      if (event.key === "ArrowLeft") {
-        options.postMessage({ type: "input", tabId: targetId, data: "\x1bb" });
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (event.key === "ArrowRight") {
-        options.postMessage({ type: "input", tabId: targetId, data: "\x1bf" });
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }
+    options.postMessage({ type: "input", tabId: targetId, data });
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   const handlePasteShortcutKeydown = (event: KeyboardEvent): void => {
