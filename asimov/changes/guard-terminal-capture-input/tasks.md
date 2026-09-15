@@ -70,3 +70,26 @@
     - Outcome: Keyboard documentation matches modal consumption, shared routing, and correlated host commit.
     - Verify: none — documentation-only contract reconciliation
   - **Plan**: `docs/design/keyboard-input.md` updates propagation and composition order, action classification, production surface shapes, pane resolution, and prerequisite host-result flow.
+
+## 3. Close review round 2 findings
+
+- [ ] 3_1 Close round-2 findings
+  - **Deps**: 2_5
+  - **Refs**: specs/input-handler/spec.md#{active-modal-xterm-paste-consumption,paste-shortcut-composition-suppression}; design.md D1, design.md D4, design.md D5; design.md OBL-2, design.md OBL-4, design.md OBL-5, design.md OBL-8; .reviews/round-2.md F001, .reviews/round-2.md F006
+  - **Boundary**: No broad text-paste mediation, stale-composition recovery, modal lifecycle, focus trap, xterm custom-handler implementation, or clipboard host-protocol changes.
+  - **Acceptance**:
+    - Outcome: Round-2 paste ingress obeys modal ownership and composition suppression.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts
+  - **Plan**:
+    1. In `src/webview/input/TerminalCaptureOwnership.ts`, retain the full paste-event ownership result; consume only modal-denied xterm origins before reading `clipboardData`, while leaving modal-internal and external editable owners non-consuming.
+    2. After a paste-shortcut keydown is ownership-permitted, return on active composition before dedupe reset, pane resolution, timer creation, clipboard access or messaging, without preventing default or propagation.
+    3. In `src/webview/input/TerminalCaptureOwnership.test.ts`, extend the installed-xterm divergent-id witness with an image-plus-text `ClipboardEvent` that genuinely reaches `onData` without capture, is blocked under a modal, preserves later same-document capture, and retains the no-modal positive.
+    4. Add a no-modal active-composition paste-shortcut witness asserting no dedupe-observable timer, pane, clipboard or message effect and `defaultPrevented === false`; retain modal+composition consumption.
+
+- [ ] 3_2 Reconcile round-2 keyboard documentation
+  - **Deps**: 3_1
+  - **Refs**: specs/input-handler/spec.md#{active-modal-xterm-paste-consumption,paste-shortcut-composition-suppression}; design.md D1, design.md D5; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
+  - **Acceptance**:
+    - Outcome: Keyboard documentation matches round-2 paste ownership behavior.
+    - Verify: none — documentation-only contract reconciliation
+  - **Plan**: `docs/design/keyboard-input.md` updates layer-1 ownership, paste, IME, end-to-end and edge-case sections plus affected source anchors.

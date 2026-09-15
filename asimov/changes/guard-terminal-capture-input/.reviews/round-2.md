@@ -78,6 +78,6 @@
 - Adjudication: Confirmed the source has one isComposing call, only in handleRawShortcutKeydown, and distinguished active composition from the deferred stale-IME recovery successor. Retained WARN for contradictory accepted artifacts and absent impact evidence rather than inventing a blocker.
 - Witness: none — no accepted witness specifies the expected non-modal paste-shortcut result while active composition is true.
 - SuggestedFix: Return the ambiguity to plan authority: either add the D1-ordered composition gate after ownership or narrow D1/D5 to the raw/modal-consumption behavior that the task boundary preserves.
-- Status: open
-- Triage: Handback — D1/D5 require a paste-keydown composition gate while task 2_2 forbids changing composition behavior; user must choose gate implementation or design narrowing before remediation.
+- Status: accepted
+- Triage: Accept — user selected the D1/D5-ordered composition gate after ownership; suppress delayed clipboard-image probe setup without consuming native paste.
 - Provenance: same-change
