@@ -48,3 +48,14 @@
     - Outcome: Keyboard documentation records source ownership, timer generations, native ordering and rename isolation.
     - Verify: none — documentation-only contract reconciliation
   - **Plan**: `docs/design/keyboard-input.md` updates the global tracker lifecycle after the prerequisite ownership documentation has landed.
+
+- [x] 1_5 Close round-1 verification warnings — verified: pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts exit 0
+  - **Deps**: 1_4
+  - **Refs**: design.md D1, design.md D2, design.md D3; .reviews/round-1.md F001, F002
+  - **Boundary**: Test-only remediation; no production timeout, lifecycle, routing, composition, or disposal behavior changes.
+  - **Acceptance**:
+    - Outcome: The exact 30-second deadline and removal of all five installed lifecycle listeners are independently mutation-sensitive.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts
+  - **Plan**:
+    1. In `src/webview/input/TerminalCompositionTracker.test.ts`, pin at least one scheduled delay to the literal `30_000` rather than the production constant.
+    2. Instrument document listener registration and removal; assert disposal removes the same composition-start, composition-update, composition-end, capture-phase blur, and visibility callbacks with matching capture identities.

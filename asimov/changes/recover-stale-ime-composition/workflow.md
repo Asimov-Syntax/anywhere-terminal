@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [x] All tasks done (`tasks.md`)
-- [x] Verify gate: `pnpm run check-types` passed; `pnpm exec biome check src` passed with 7 pre-existing warnings; `pnpm run test:unit` passed — 343 files / 8,269 tests
+- [ ] All tasks done (`tasks.md`)
+- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
@@ -47,3 +47,4 @@ Prior Gate 2 blocker resolved: archived `guard-terminal-capture-input` supplies 
 Resumed plan attack: BLOCK — exact production lifecycle installation, abort-only integration effects, paste-adapter native precedence, mutation-sensitive end/recovery/disposal callbacks, and joint bubbling rename isolation were under-specified. Accepted for plan revision without changing the user-selected recovery contract.
 Second attack: BLOCK — add native-composing modal precedence for both capture adapters and prove main removes old state/listeners, feeds one tracker to both consumers, and invokes the installer disposer. Accepted as witness/wiring clarification; no contract change.
 Final plan attack: APPROVE — OBL-2 and OBL-4 supported by construction; OBL-1, OBL-3 and OBL-5 have non-vacuous closure witnesses for the production installer, native precedence in all three shortcut paths, abort-only effects, teardown and real rename isolation. No additional path or scope expansion required.
+Review round 1: WARN — accepted F001/F002 as test-only remediation under existing D1–D3: pin the literal 30-second contract and make all five listener removals mutation-sensitive. Prior Verify gate passed before remediation: type check; lint with 7 pre-existing warnings; 343 files / 8,269 tests.

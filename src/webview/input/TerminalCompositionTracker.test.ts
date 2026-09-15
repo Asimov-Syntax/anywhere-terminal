@@ -87,7 +87,7 @@ describe("TerminalCompositionTracker ownership", () => {
     const ownerADeadline = scheduler.latest();
     expect(tracker.active).toBe(true);
     expect(tracker.owner).toBe(ownerA);
-    expect(ownerADeadline.delay).toBe(TERMINAL_COMPOSITION_INACTIVITY_MS);
+    expect(ownerADeadline.delay).toBe(30_000);
 
     tracker.handleCompositionUpdate(ownerB);
     tracker.handleCompositionEnd(ownerB);
@@ -216,6 +216,26 @@ describe("TerminalCompositionTracker application generations", () => {
 });
 
 describe("TerminalCompositionTracker production lifecycle installer", () => {
+  it("removes every installed listener with the same callback and capture identity", () => {
+    const { tracker } = trackerHarness();
+    const addListener = vi.spyOn(document, "addEventListener");
+    const removeListener = vi.spyOn(document, "removeEventListener");
+    const lifecycleTypes = ["compositionstart", "compositionupdate", "compositionend", "blur", "visibilitychange"];
+
+    const dispose = tracker.install(document);
+    const registrations = addListener.mock.calls.filter(([type]) => lifecycleTypes.includes(type));
+    expect(registrations.map(([type]) => type)).toEqual(lifecycleTypes);
+
+    dispose();
+    const removals = removeListener.mock.calls.filter(([type]) => lifecycleTypes.includes(type));
+    expect(removals).toHaveLength(lifecycleTypes.length);
+    for (const registration of registrations) {
+      const removal = removals.find(([type]) => type === registration[0]);
+      expect(removal?.[1]).toBe(registration[1]);
+      expect(removal?.[2]).toBe(registration[2]);
+    }
+  });
+
   it("installs matching composition, capture blur, visibility, and disposal behavior", () => {
     const { tracker, scheduler, ownerA, ownerB, external } = trackerHarness();
     const dispose = tracker.install(document);
