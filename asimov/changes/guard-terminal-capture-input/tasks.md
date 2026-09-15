@@ -63,7 +63,7 @@
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCaptureOwnership.test.ts && rg -q 'getActiveTerminalTargetId: getActivePaneId' src/webview/main.ts
   - **Plan**: `src/webview/main.ts`, `src/webview/input/TerminalCaptureOwnership.test.ts` inject the existing function reference and retain divergent root and pane behavior evidence.
 
-- [ ] 2_5 Reconcile documentation after review remediation
+- [x] 2_5 Reconcile documentation after review remediation — verified: manual — Reviewed docs/design/keyboard-input.md against current production: documented supported-action classification before ownership work, modal-denied xterm preventDefault/stopPropagation before custom-handler/onData with same-document listeners preserved, composition ordering, production-shaped editable/non-editable owners, direct getActivePaneId injection, and consumed correlated host result before modal-gated commit.
   - **Deps**: 2_4
   - **Refs**: specs/input-handler/spec.md#{active-modal-capture-ownership, deferred-clipboard-image-modal-revalidation}; design.md D1, design.md D2, design.md D3, design.md D5, design.md D6; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:

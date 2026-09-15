@@ -12,7 +12,7 @@ Keyboard input reaches the shell through **three** layers, in this order:
 
 Anything none of them claims falls through to xterm → `onData` → `postMessage({type:'input'})` → `pty.write()`.
 
-Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. The shared policy, adapters and correlated image-result settlement live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
+Layer 1 exists because xterm's handler only sees events routed to its own textarea. Non-editable File Tree and Vault surfaces retain the active-pane terminal shortcuts, while an active modal or external text-editable owner receives no terminal capture traffic. A recognized shortcut from xterm is consumed during modal ownership so neither the custom handler nor xterm's `onData` path can act behind the modal. The shared policy, adapters and correlated image-result settlement live in `input/TerminalCaptureOwnership.ts`; wiring is in `main.ts`.
 
 ### Reference Sources
 - VS Code: `terminalInstance.ts` (custom key handler, bracketed paste)
@@ -24,30 +24,32 @@ Layer 1 exists because xterm's handler only sees events routed to its own textar
 
 `input/TerminalCaptureOwnership.ts`, installed with `capture: true` from `main.ts`.
 
-Before resolving a terminal target, all three production ingress paths apply one ownership order:
+Raw and paste-shortcut keydowns first classify supported shapes from event fields alone. Unsupported raw keys return before modal DOM work, composition state, pane routing or messaging. Recognized keydowns and image-bearing paste events then apply one ownership order:
 
 1. a connected, non-hidden `role="dialog" aria-modal="true"` denies globally;
 2. otherwise xterm ancestry allows, including its helper textarea;
 3. otherwise an external text-editable owner denies;
 4. all other non-editable surfaces preserve the existing global shortcuts.
 
-The raw shortcut adapter then resolves the active tab's focused pane if it has one, else the tab itself, so a split pane receives the input rather than the root tab. A tab with no resolvable target aborts the handler (`TerminalCaptureOwnership.ts:190-254`).
+A modal-denied recognized keydown from xterm calls `preventDefault()` and `stopPropagation()` before xterm's target-local handlers. `stopPropagation()` still permits later capture listeners on the same document node; `stopImmediatePropagation()` is not used. Modal-internal and other editable targets remain non-consuming. This ownership decision precedes composition suppression, so stale or active composition state cannot reopen the xterm path (`TerminalCaptureOwnership.ts:225-274`).
+
+The raw shortcut adapter receives `getActivePaneId` itself from `main.ts`, then resolves the focused split pane if one exists, else the root tab. A tab with no target aborts the handler (`main.ts:269-275,1443-1451`; `TerminalCaptureOwnership.ts:225-249`).
 
 | Trigger | Modifier guard | Sent | Cite |
 |---|---|---|---|
-| `Enter` | `shiftKey && !meta && !ctrl && !alt` | `\x1b\r` (ESC+CR) — REPLs like Claude Code insert a newline instead of submitting | `TerminalCaptureOwnership.ts:199-204` |
-| `ArrowLeft` (macOS) | `metaKey && !ctrl && !alt && !shift` | `\x01` (Ctrl+A) — readline beginning-of-line | `TerminalCaptureOwnership.ts:206-212` |
-| `ArrowRight` (macOS) | same | `\x05` (Ctrl+E) — readline end-of-line | `TerminalCaptureOwnership.ts:213-218` |
-| `Backspace` (macOS) | same | `\x15` (Ctrl+U) — kill line | `TerminalCaptureOwnership.ts:219-224` |
-| `Backspace` (non-macOS) | `ctrlKey && !meta && !alt && !shift` | `\x15` | `TerminalCaptureOwnership.ts:227-239` |
-| `ArrowLeft` (macOS) | `altKey && !meta && !ctrl && !shift` | `\x1bb` (ESC+b) — backward-word | `TerminalCaptureOwnership.ts:241-247` |
-| `ArrowRight` (macOS) | same | `\x1bf` (ESC+f) — forward-word | `TerminalCaptureOwnership.ts:248-253` |
+| `Enter` | `shiftKey && !meta && !ctrl && !alt` | `\x1b\r` (ESC+CR) — REPLs like Claude Code insert a newline instead of submitting | `TerminalCaptureOwnership.ts:163-190` |
+| `ArrowLeft` (macOS) | `metaKey && !ctrl && !alt && !shift` | `\x01` (Ctrl+A) — readline beginning-of-line | `TerminalCaptureOwnership.ts:163-190` |
+| `ArrowRight` (macOS) | same | `\x05` (Ctrl+E) — readline end-of-line | `TerminalCaptureOwnership.ts:163-190` |
+| `Backspace` (macOS) | same | `\x15` (Ctrl+U) — kill line | `TerminalCaptureOwnership.ts:163-190` |
+| `Backspace` (non-macOS) | `ctrlKey && !meta && !alt && !shift` | `\x15` | `TerminalCaptureOwnership.ts:163-190` |
+| `ArrowLeft` (macOS) | `altKey && !meta && !ctrl && !shift` | `\x1bb` (ESC+b) — backward-word | `TerminalCaptureOwnership.ts:163-190` |
+| `ArrowRight` (macOS) | same | `\x1bf` (ESC+f) — forward-word | `TerminalCaptureOwnership.ts:163-190` |
 
-Every claimed branch calls `preventDefault()` + `stopPropagation()` and returns. Ownership denial occurs before target resolution, and the raw handler also no-ops while `isComposing` (`TerminalCaptureOwnership.ts:190-197`).
+Allowed claimed branches post the resolved raw PTY data, then call `preventDefault()` and `stopPropagation()` (`TerminalCaptureOwnership.ts:243-249`).
 
 > These are sent as **raw PTY input** via `postMessage`, not `terminal.paste()` — `paste()` would wrap them in bracketed-paste markers and the shell would print `^U` literally rather than acting on it (`InputHandler.ts:115-118` documents the same reasoning for the xterm-level branch).
 
-`macOptionIsMeta: false` (`TerminalFactory.ts:239`) means xterm does not generate ESC-prefixed sequences for Option — which is exactly why the Option+Arrow branches exist here.
+`macOptionIsMeta: false` (`TerminalFactory.ts:253`) means xterm does not generate ESC-prefixed sequences for Option — which is exactly why the Option+Arrow branches exist here.
 
 ---
 
@@ -87,14 +89,14 @@ Canonical implementation: `createKeyEventHandler()` — `src/webview/InputHandle
 
 - **Empty selection falls through.** The `c` branch requires both `hasSelection()` and a non-empty `getSelection()`; otherwise it returns `true` and xterm emits `\x03` (`InputHandler.ts:81-95`).
 - **Clipboard write is fire-and-forget.** `writeText(...).catch(err => console.warn(...))` — a rejected write logs and does not block the selection clear (`InputHandler.ts:86-88`).
-- **`clipboard` may be `undefined`.** `getClipboardProvider()` returns `undefined` when `navigator.clipboard` is absent; the copy branch then just clears the selection (`TerminalFactory.ts:160-168`).
+- **`clipboard` may be `undefined`.** `getClipboardProvider()` returns `undefined` when `navigator.clipboard` is absent; the copy branch then just clears the selection (`TerminalFactory.ts:174-181`).
 - **`v` returns `false` deliberately.** That skips xterm's *keydown* processing but the browser's native Cmd+V still fires a `paste` event on xterm's textarea, which xterm captures and routes through `onData` (`InputHandler.ts:97-103`).
 
 ---
 
 ## 4. Layer 3 — Tab Cycling
 
-`main.ts:1455-1460` (bubble phase) delegates to `handleTabKeyboardShortcut()` — `TabBarUtils.ts:500-528`.
+`main.ts:1454-1459` (bubble phase) delegates to `handleTabKeyboardShortcut()` — `TabBarUtils.ts:500-528`.
 
 | Key | Behavior | Cite |
 |---|---|---|
@@ -156,7 +158,7 @@ Text paste remains on xterm's native path. Image handling covers exactly three h
 2. a Windows OS-clipboard image read followed by a terminal trigger;
 3. the preview work attached to macOS Ctrl+V, including browser probing and host fallback read.
 
-The shared capture adapters decide this split only after document-capture ownership allows the event. Modal denial occurs before clipboard inspection, target lookup, cache mutation or host messages, and deferred work rechecks modal ownership before each effect.
+The shared capture adapters decide this split only after document-capture ownership allows the event. A modal-denied paste shortcut from xterm is consumed before native target handling; modal-internal and external editable shortcuts remain native. Image-paste denial occurs before clipboard inspection, target lookup, cache mutation or host messages, and deferred work rechecks modal ownership before each effect.
 
 ### 6.1 Admission and grant
 
@@ -172,7 +174,7 @@ The granted webview posts one lease-bearing preparation. The host revalidates th
 - Windows host paste: read the OS image and retain the host-selected trigger with the result;
 - macOS fallback preview: read and return preview bytes, never a trigger.
 
-A lease remains active through correlated result settlement. Image bytes from the host must be valid base64 and decode to at most 20 MiB before local consumption. Malformed, mismatched, expired or replayed results are inert. Valid outcomes map to exactly one disposition:
+A lease remains active through correlated result settlement. Image bytes from the host must be valid base64 and decode to at most 20 MiB before local consumption. Malformed, mismatched, expired or replayed results are inert. A valid matching result is consumed first, then live modal ownership is rechecked; denial settles `drop`, and replay after the modal closes remains inert. Valid permitted outcomes map to exactly one disposition:
 
 | Flow | Hit | Miss |
 |---|---|---|
@@ -180,12 +182,12 @@ A lease remains active through correlated result settlement. Image bytes from th
 | Windows OS image | cache if possible, then `commit`; cache failure does not suppress commit | `drop` |
 | macOS preview | cache if possible, then `complete` | `complete` |
 
-Settlement never carries terminal bytes. For `commit`, the queue synchronously revalidates the host-issued terminal authority and writes its retained trigger to that exact PTY before releasing and granting the successor. `complete` and `drop` write nothing. The PTY write is the linearization point; replay cannot write twice.
+Host preparation handlers do not write PTY input directly, and settlement never carries terminal bytes. For `commit`, the queue synchronously revalidates the host-issued terminal authority and writes its retained trigger to that exact PTY before releasing and granting the successor. `complete` and `drop` write nothing. The PTY write is the linearization point; replay cannot write twice.
 
 ```mermaid
 flowchart TD
     A["paste event / macOS Ctrl+V preview"] --> B{"document capture owner allows?"}
-    B -->|no| C["leave terminal image flow untouched"]
+    B -->|no| C["no capture-side image work"]
     B -->|yes| D["retain one provisional unencoded item"]
     D --> E["metadata-only admission"]
     E -->|capacity 16 full| F["busy → clear provisional work"]
@@ -227,14 +229,14 @@ IMEs (CJK and other complex scripts) compose one character from several keystrok
 
 ### State Tracking
 
-`isComposing` is a single module-level flag in `main.ts:115`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1429-1434`).
+`isComposing` is a single module-level flag in `main.ts:115`, toggled by document-level `compositionstart` / `compositionend` listeners (`main.ts:1432-1437`).
 
-Both interception layers consult it:
+Both raw-key interception layers consult it:
 
 | Consumer | Cite |
 |---|---|
-| Document capture handler — bails out entirely | `input/TerminalCaptureOwnership.ts:190-197` |
-| xterm key handler — via injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:188-196` |
+| Document capture handler — after shortcut classification and ownership | `input/TerminalCaptureOwnership.ts:225-249` |
+| xterm key handler — via injected `getIsComposing()` | `InputHandler.ts:55-58`, wired at `TerminalFactory.ts:190-199` |
 
 ```mermaid
 sequenceDiagram
@@ -245,11 +247,13 @@ sequenceDiagram
 
     User->>DOM: start typing CJK
     DOM->>M: compositionstart → isComposing = true
-    Note over M: capture handler returns early;<br>xterm handler returns true for every key
+    Note over M: allowed capture shortcuts return;<br>xterm handler returns true for every key
     User->>DOM: select final character
     DOM->>M: compositionend → isComposing = false
     DOM->>XT: input event with composed text → onData
 ```
+
+An active modal remains authoritative before this guard: a recognized xterm-origin shortcut is consumed even when application composition state is true, so stale composition state cannot expose the terminal behind the modal.
 
 | Without IME tracking | With IME tracking |
 |---|---|
@@ -302,7 +306,7 @@ sequenceDiagram
     EXT->>XT: {type:'output'} → terminal.write('a')
 ```
 
-`onData` is suppressed once the session has exited — `TerminalFactory.ts:188-196` checks `instance.exited` before posting.
+`onData` is suppressed once the session has exited — `TerminalFactory.ts:202-210` checks `instance.exited` before posting.
 
 ### Special key (Arrow Up → history)
 
@@ -346,17 +350,17 @@ Everything not in the tables below passes through. xterm does not consume unreco
 | `Cmd/Ctrl+V` | 2 | return `false`; xterm pastes natively | `InputHandler.ts:97-103` |
 | `Cmd/Ctrl+K` | 2 | `terminal.clear()` + `{type:'clear', tabId}` | `InputHandler.ts:105-108` |
 | `Cmd/Ctrl+A` | 2 | select all | `InputHandler.ts:110-112` |
-| `Shift+Enter` | 1 | `\x1b\r` | `TerminalCaptureOwnership.ts:199-204` |
-| `Cmd+←` (macOS) | 1 | `\x01` | `TerminalCaptureOwnership.ts:206-212` |
-| `Cmd+→` (macOS) | 1 | `\x05` | `TerminalCaptureOwnership.ts:213-218` |
-| `Cmd+Backspace` (macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:219-224` |
-| `Ctrl+Backspace` (non-macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:227-239` |
-| `Option+←` (macOS) | 1 | `\x1bb` | `TerminalCaptureOwnership.ts:241-247` |
-| `Option+→` (macOS) | 1 | `\x1bf` | `TerminalCaptureOwnership.ts:248-253` |
+| `Shift+Enter` | 1 | `\x1b\r` | `TerminalCaptureOwnership.ts:163-190,225-249` |
+| `Cmd+←` (macOS) | 1 | `\x01` | `TerminalCaptureOwnership.ts:163-190,225-249` |
+| `Cmd+→` (macOS) | 1 | `\x05` | `TerminalCaptureOwnership.ts:163-190,225-249` |
+| `Cmd+Backspace` (macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:163-190,225-249` |
+| `Ctrl+Backspace` (non-macOS) | 1 | `\x15` | `TerminalCaptureOwnership.ts:163-190,225-249` |
+| `Option+←` (macOS) | 1 | `\x1bb` | `TerminalCaptureOwnership.ts:163-190,225-249` |
+| `Option+→` (macOS) | 1 | `\x1bf` | `TerminalCaptureOwnership.ts:163-190,225-249` |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 3 | cycle root tabs | `TabBarUtils.ts:500-528` |
 | `Cmd/Ctrl+P`, `Cmd/Ctrl+Shift+P`, `Cmd/Ctrl+B`, `Cmd/Ctrl+,` | — | VS Code handles | — |
 
-> The `backspace` case inside `createKeyEventHandler` (`InputHandler.ts:114-120`) is **unreachable in practice**: the layer-1 capture handler claims Cmd+Backspace on macOS and Ctrl+Backspace elsewhere and calls `stopPropagation()`, so the event never reaches xterm. It is kept as a defensive fallback.
+> The `backspace` case inside `createKeyEventHandler` (`InputHandler.ts:114-120`) is **unreachable while layer 1 is installed**: allowed events are handled by capture, and modal-denied xterm events are consumed before composition or target-local handlers. It is kept as a defensive fallback.
 
 ### Contributed keybindings (`package.json:571-584`)
 
@@ -375,11 +379,11 @@ There are **no** `anywhereTerminal.macOption*` settings. Both macOS Option-key b
 
 | xterm option | Value | Effect | Cite |
 |---|---|---|---|
-| `macOptionIsMeta` | `false` | Option+key types the macOS special character (Option+e → ´) rather than an ESC-prefixed Meta sequence. Word-motion is provided by the layer-1 Option+Arrow branches instead. | `TerminalFactory.ts:239` |
-| `macOptionClickForcesSelection` | `true` | Option+click forces text selection instead of sending a mouse escape sequence | `TerminalFactory.ts:240` |
-| `rightClickSelectsWord` | `false` | Right click opens the VS Code webview context menu (see `webview/context` in `package.json:434`) instead of selecting a word | `TerminalFactory.ts:243` |
-| `fastScrollSensitivity` | `5` | Alt+wheel scroll multiplier | `TerminalFactory.ts:244` |
-| `tabStopWidth` | `8` | — | `TerminalFactory.ts:245` |
+| `macOptionIsMeta` | `false` | Option+key types the macOS special character (Option+e → ´) rather than an ESC-prefixed Meta sequence. Word-motion is provided by the layer-1 Option+Arrow branches instead. | `TerminalFactory.ts:253` |
+| `macOptionClickForcesSelection` | `true` | Option+click forces text selection instead of sending a mouse escape sequence | `TerminalFactory.ts:254` |
+| `rightClickSelectsWord` | `false` | Right click opens the VS Code webview context menu (see `webview/context` in `package.json:434`) instead of selecting a word | `TerminalFactory.ts:257` |
+| `fastScrollSensitivity` | `5` | Alt+wheel scroll multiplier | `TerminalFactory.ts:258` |
+| `tabStopWidth` | `8` | — | `TerminalFactory.ts:259` |
 
 `enableCmdK` was described in an earlier design and was never implemented — Cmd+K always clears, with no opt-out.
 
@@ -388,25 +392,25 @@ There are **no** `anywhereTerminal.macOption*` settings. Both macOS Option-key b
 ## 11. Edge Cases
 
 ### 1. Clipboard unavailable or denied
-`getClipboardProvider()` returns `undefined` when `navigator.clipboard` is missing (`TerminalFactory.ts:160-163`), and a rejected `writeText` is caught and logged (`InputHandler.ts:86-88`). Either way, the selection is still cleared and the event is still consumed.
+`getClipboardProvider()` returns `undefined` when `navigator.clipboard` is missing (`TerminalFactory.ts:174-177`), and a rejected `writeText` is caught and logged (`InputHandler.ts:86-88`). Either way, the selection is still cleared and the event is still consumed.
 
 ### 2. Large paste
 Pasted text flows through xterm's native paste → `onData` → `postMessage` → `pty.write()`. It is subject to the normal per-session flow control (see `output-buffering.md`); no special handling is needed. Pasted **images** are capped — see `flow-clipboard.md`.
 
 ### 3. Focus is not on the terminal
-Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets to the active pane. An active modal denies globally, and an external text-editable target is left untouched (`input/TerminalCaptureOwnership.ts:25-81,190-254`).
+Layer 1 still routes Shift+Enter and readline motions from non-editable File Tree or Vault targets through the shared active-pane resolver. An active modal denies globally; recognized xterm-origin keydowns are consumed before xterm, while modal-internal and external text-editable targets are left untouched (`input/TerminalCaptureOwnership.ts:26-89,225-274`; `main.ts:269-275,1443-1451`).
 
 ### 4. Split panes and `Cmd+K`
-`createKeyEventHandler` receives `getActiveTabId: () => this.store.activeTabId` (`TerminalFactory.ts:180`) — the **root tab** id, not the active pane id. `terminal.clear()` correctly affects the focused pane's own terminal (the handler is per-instance), but the accompanying `{type:'clear', tabId}` names the root tab, so the host clears the root session's scrollback cache (`TerminalViewProvider.ts:1138-1142`). In a split, this is a mismatch. See §12.
+`createKeyEventHandler` receives `getActiveTabId: () => this.store.activeTabId` (`TerminalFactory.ts:194`) — the **root tab** id, not the active pane id. `terminal.clear()` correctly affects the focused pane's own terminal (the handler is per-instance), but the accompanying `{type:'clear', tabId}` names the root tab, so the host clears the root session's scrollback cache (`TerminalViewProvider.ts:1273-1276`). In a split, this is a mismatch. See §12.
 
 ---
 
 ## 12. Known Inconsistency
 
-`getActiveTabId` is wired to `store.activeTabId`, while every other input path resolves `store.tabActivePaneIds.get(tabId) ?? tabId`. Consequences inside a split tab:
+`getActiveTabId` in the xterm-local handler is wired to `store.activeTabId`, while document capture receives the shared `getActivePaneId` function directly. Consequences inside a split tab:
 
-- **Cmd+K** clears the focused pane's xterm but tells the host to clear the *root* session's scrollback (`TerminalFactory.ts:180`, `InputHandler.ts:105-108`).
-- The `backspace` branch would have the same mismatch, but is unreachable (§9).
+- **Cmd+K** clears the focused pane's xterm but tells the host to clear the *root* session's scrollback (`TerminalFactory.ts:190-199`, `InputHandler.ts:105-108`).
+- The xterm-local `backspace` branch would have the same mismatch, but layer 1 prevents it from being reached (§9).
 
 Recorded here as an observation; not fixed by this document.
 
@@ -460,4 +464,4 @@ interface TerminalLike {                            // InputHandler.ts:17
 - IME state via injected `getIsComposing()`
 
 ### Dependents
-- `TerminalFactory.attachInputHandler()` — builds and attaches the handler per terminal (`TerminalFactory.ts:175-197`)
+- `TerminalFactory.attachInputHandler()` — builds and attaches the handler per terminal (`TerminalFactory.ts:189-210`)
