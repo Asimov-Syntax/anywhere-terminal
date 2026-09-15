@@ -15,8 +15,8 @@
 - [x] All tasks done (`tasks.md`)
 - [x] Verify gate: check-types passed; check-mode Biome passed with 7 untouched warnings; test:unit passed 335 files / 8152 tests; focused witness passed 4/4
 - [-] Review done — skipped: localized two-line renderer recovery with focused normal/deferred witnesses and full gates
-- [ ] Gate: implementation approved
-- [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
+- [x] Gate: implementation approved — user confirmed the completed repaint change
+- [-] Blueprint sync complete — no blueprint for this change
 
 ## Archive
 
