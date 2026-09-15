@@ -8,7 +8,7 @@
 
 - [x] Gate 1: direction approved — user retained live modal ownership and selected the linearized two-phase prerequisite after review
 - [x] `asm change validate` passes — five serialized remediation waves
-- [ ] Gate 2: plan approved — round-2 remediation awaiting approval
+- [x] Gate 2: plan approved — user approved modal xterm paste consumption and requested implementation
 
 ## Implement
 
@@ -32,7 +32,7 @@
 Blueprint: none
 Lane: full (standard) — review remediation spans DOM propagation, hot-path ownership and a cross-boundary prerequisite | flags: re-review
 Admission: new-owner — document-capture terminal input ownership
-Planned at: df9f5c90
+Planned at: 0ad67fc8
 
 Must-nots: no xterm-helper false denial, modal-owned terminal traffic, native modal/editable suppression, root-tab routing drift, or host-protocol duplication outside the prerequisite.
 Review handback: round 1 F001–F004 accepted; D1 now consumes modal-denied xterm shortcuts, D2 depends on correlated host commit, D3 reuses shared pane routing; parent/child IDs `guard-terminal-capture-input` / `correlate-clipboard-image-commit`.
@@ -57,3 +57,4 @@ Witnesses: OBL-1 pass; OBL-2 pass — local modal/xterm witness plus archived pr
 Review cycle 2 round 2: BLOCK — F001 recurred at the image-bearing paste event boundary; installed xterm reproduced image-plus-text paste reaching `onData` behind a modal. F002/F003/F004 closed. F005 is clipboard correlation/serialization audit backlog; reactivate on live selective grant/revocation loss or tombstones exceeding host capacity. F006 found accepted D1/D5 composition ordering conflicts with task 2_2's no-composition-change boundary; remediation returned to plan for a user-owned choice.
 Round-2 user decisions: selected the recommended composition gate — after ownership and modal consumption, active composition suppresses only delayed clipboard-image probe setup while native paste remains unconsumed; then approved consuming every xterm-targeted paste while a semantic modal is active, because payload kind cannot be known before the required no-inspection boundary. No-modal paste, modal-internal/external-editable paste, and stale-composition recovery remain unchanged. F001/F006 share one close-round task.
 Review handback: cycle 2 round 2 F001/F006 accepted for one local remediation task; F005 remains audit backlog under the archived clipboard correlation/serialization owner.
+Final round-2 plan attack: APPROVE — OBL-1/3/6/7 supported on baseline; OBL-2/4/5/8 have feasible non-vacuous task 3_1 closure. The witness distinguishes modal under-consumption, overbroad paste suppression, no-modal text/image preservation, non-xterm editable preservation, propagation order, no clipboard inspection, and composition zero-work behavior within the existing source/test lease.
