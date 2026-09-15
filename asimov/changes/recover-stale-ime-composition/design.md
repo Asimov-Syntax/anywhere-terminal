@@ -40,7 +40,7 @@ Normal fake timers do not execute a cleared timeout. Application tokens can prov
 
 #### Contract
 
-The prerequisite's raw-shortcut and paste-shortcut document-capture adapters and the xterm-local custom key handler SHALL bypass an event when either the tracker is active or the event's native `isComposing` value is true. Modal-denied xterm ownership SHALL remain earlier than both guards. Native paste SHALL remain unconsumed.
+The prerequisite's raw-shortcut and paste-shortcut document-capture adapters and the xterm-local custom key handler SHALL bypass an event when either the tracker is active or the event's native `isComposing` value is true. Modal-denied xterm ownership SHALL remain earlier than both guards. The witness SHALL set tracker state inactive and native `isComposing=true` for modal xterm raw and paste-shortcut events, proving both are still consumed before target delivery. Native paste SHALL remain unconsumed when ownership permits.
 
 #### Rationale
 
@@ -56,6 +56,16 @@ Archived prerequisite `guard-terminal-capture-input` supplies the xterm-source c
 
 The archived prerequisite supplies the source boundary and document-capture witness needed for rename isolation and native composition precedence. This was a real semantic and edit-lease dependency, not only merge ordering.
 
+### D6: Production wiring shares one tracker identity
+
+#### Contract
+
+`main.ts` SHALL construct one tracker used by both `TerminalFactory` and the document-capture adapters through its active-state getter. Bootstrap SHALL install that same tracker and page teardown SHALL invoke the returned disposer. The old module boolean and ad hoc composition listeners SHALL be removed.
+
+#### Rationale
+
+Testing the tracker and adapters independently cannot prove production consumers read the installed instance or that teardown retires its listeners and timer. A small static wiring witness complements behavioral integration without importing side-effectful `main.ts` into jsdom.
+
 ## Risk Map
 
 | Component | Risk | Mitigation |
@@ -66,7 +76,8 @@ The archived prerequisite supplies the source boundary and document-capture witn
 | Hidden document | Visibility is not authoritative completion evidence | Treat hidden as abandonment of application suppression only |
 | Timer lifecycle | Retained stale callback clears a newer composition | Inject scheduler; create successor state before invoking callbacks retired by start, update, end, recovery or disposal |
 | Lifecycle installer | Main or tests omit blur capture, visibility filtering, teardown or source qualification | One tracker-owned installer registers/removes every listener; main and integration reuse it unchanged |
-| Document capture | Native precedence is missing from raw or paste shortcut capture | Exercise both production adapters after timeout and retain modal-before-composition tests |
+| Production identity | Factory or capture reads an old flag, or teardown ignores the installer disposer | Static witness proves both getters, one installer result, pagehide disposal and absence of old state/listeners |
+| Document capture | Native precedence is missing or runs before modal ownership in raw or paste shortcut capture | Exercise both no-modal native guards after timeout and modal-native precedence with inactive tracker |
 | Xterm-local handler | Native signal bypass test uses a key the handler never claims | Use otherwise intercepted Ctrl/Cmd+K and assert no clear or message effect |
 | Tab rename | Document tracker adopts rename composition | Drive bubbling lifecycle through the real overlay while terminal owner and deadline stay unchanged |
 
@@ -76,6 +87,6 @@ The archived prerequisite supplies the source boundary and document-capture witn
 |---|---|---|---|---|---|
 | OBL-1 | Recovery never commits or emits input | Blur, hidden and timeout mutate only tracker state through the production installer | Main wiring or recovery posts, pastes, dispatches a key/shortcut, emits xterm data or synthesizes composition completion | X: tracker dependency audit plus `src/webview/input/TerminalCompositionIntegration.test.ts` — production blur/hidden/timeout with post, onData, key and compositionend spies | unresolved — abort-only API is sound, but production lifecycle no-ingress witness is unbuilt |
 | OBL-2 | Cross-owner events and stale callbacks cannot clear current composition | Native events require the exact initiating element; application callbacks require current token | Blur/end from A, nearest-xterm identity, or a retained timer callback clears active B | X: `src/webview/input/TerminalCompositionTracker.test.ts` — distinct initiating elements and direct retained-callback schedules | supported — D1 uses exact source identity and D3 requires observable successor state for stale work |
-| OBL-3 | Native composing events stay suppressed after timeout | Raw capture, paste-shortcut capture and xterm-local handler use `tracker.active || event.isComposing` after ownership | Timeout lets native composing Shift+Enter, paste probe or Ctrl/Cmd+K invoke application behavior | X: `src/webview/input/TerminalCompositionIntegration.test.ts`, `TerminalCaptureOwnership.test.ts`, and `InputHandler.test.ts` — mutation-sensitive cases for all three layers | unresolved — prerequisite adapters exist; three native-signal witnesses remain unbuilt |
+| OBL-3 | Native composing events stay suppressed after timeout | One installed tracker feeds raw capture, paste-shortcut capture and xterm-local handler; native guards run after ownership | Main consumers retain old state, teardown leaks installer, timeout invokes native Shift+Enter/paste/Ctrl+K, or native guard bypasses modal consumption | X: behavioral cases in `TerminalCompositionIntegration.test.ts`, `TerminalCaptureOwnership.test.ts`, and `InputHandler.test.ts` plus D6 static main-wiring checks | unresolved — complete production identity and native/modal witnesses remain unbuilt |
 | OBL-4 | Every invalidation leaves no effective application deadline | Start/update/end/recovery/disposal invalidate the token and cancel the handle | Retired callback mutates a successor owner or disposal still accepts lifecycle work | X: `src/webview/input/TerminalCompositionTracker.test.ts` — same-owner start, update, A→B, end→B, blur→B, hidden→B, recovery→B and disposal schedules | supported — application generation is observable through retained callbacks against successor state |
 | OBL-5 | Rename composition remains independent | Bubbling lifecycle from the real non-xterm rename input never changes the active terminal owner or deadline, while overlay-local suppression continues | Production installer adopts rename, or terminal recovery commits/cancels rename | X: `src/webview/input/TerminalCompositionIntegration.test.ts` — active xterm A plus actual overlay start/update/end/Enter/blur; rerun `tabRenameOverlay.test.ts` | unresolved — prerequisite source boundary exists; joint DOM propagation witness remains unbuilt |
