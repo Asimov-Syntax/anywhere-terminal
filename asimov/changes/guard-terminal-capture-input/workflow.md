@@ -12,9 +12,9 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`) — original tasks remain complete; review remediation pending
-- [ ] Verify gate — prior evidence superseded by review remediation
-- [ ] Review done — round 1 BLOCK; F001–F004 accepted for remediation
+- [x] All tasks done (`tasks.md`) — original tasks and review remediation complete
+- [x] Verify gate: type check / lint / test observed passing — `check-types` exit 0; `biome check src` exit 0 with 7 pre-existing warnings; `test:unit` 341 files / 8,247 tests passed
+- [ ] Review done — round 1 BLOCK; F001–F004 remediated and re-review pending
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
 
@@ -50,4 +50,7 @@ Build baseline: plan-only commit `5badeb38`; no production drift from `Planned a
 Commits: `76a72499` task 1_1; `76bb6b1a` task 1_2.
 Prior witnesses: 12/12 passed but review invalidated OBL-2/OBL-4 coverage because the suite omitted production xterm wiring and host-return continuations; revised OBL-1 through OBL-7 are unexecuted.
 Gate note: the first full-test invocation exited 1 without a retained failure summary; no code changed, and two subsequent retained/direct runs passed 335 files / 8152 tests. Touched-file Biome was clean; the project lint gate's 7 warnings are in untouched files.
-Prerequisite handback: `correlate-clipboard-image-commit` archived at `asimov/changes/archive/260914-2355-correlate-clipboard-image-commit/` after cycle 2 round 2 APPROVE, with its serialization successor archived at `asimov/changes/archive/260914-2308-serialize-clipboard-image-operations/`. This closes round-1 F002 through correlated revocation, authority-bound settlement, 16-entry FIFO ownership, bounded image work, and modal-gated result consumption. Current prerequisite gate passed 341 files / 8,246 tests and the parent integration seam passed 12 files / 216 tests. Tasks 2_1–2_5 remain the local F001/F003/F004 remediation before this change can re-review.
+Prerequisite handback: `correlate-clipboard-image-commit` archived at `asimov/changes/archive/260914-2355-correlate-clipboard-image-commit/` after cycle 2 round 2 APPROVE, with its serialization successor archived at `asimov/changes/archive/260914-2308-serialize-clipboard-image-operations/`. This closes round-1 F002 through correlated revocation, authority-bound settlement, 16-entry FIFO ownership, bounded image work, and modal-gated result consumption. Current prerequisite gate passed 341 files / 8,246 tests and the parent integration seam passed 12 files / 216 tests.
+Review remediation commits: `0998c146` task 2_1; `3a9d22ef` task 2_2; `cfe6822a` task 2_3; `a7f43e81` task 2_4; `00d542a7` task 2_5.
+Primary flow after remediation: `TerminalCaptureOwnership.test.ts` 21/21 passed with installed xterm custom-handler and genuine `onData`, divergent root/pane ids, modal+composition consumption, same-document capture continuation, no-modal positives, production-shaped File Tree/Vault owners, and static `getActiveTerminalTargetId: getActivePaneId` evidence.
+Witnesses: OBL-1 pass; OBL-2 pass — local modal/xterm witness plus archived prerequisite evidence; OBL-3 pass; OBL-4 pass — shared local policy plus archived correlated host-result evidence; OBL-5 pass; OBL-6 pass; OBL-7 pass. Final gate: `check-types` exit 0; `biome check src` exit 0 with 7 untouched warnings; `test:unit` 341 files / 8,247 tests passed.
