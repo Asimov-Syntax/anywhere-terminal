@@ -8,7 +8,7 @@
 
 - [x] Gate 1: direction approved — user accepted abort-only recovery with a 30-second inactivity deadline
 - [x] `asm change validate` passes
-- [ ] Gate 2: plan approved
+- [x] Gate 2: plan approved — user selected Approve & build
 
 ## Implement
 
@@ -32,7 +32,7 @@
 Blueprint: none
 Lane: full (standard) — composition state, focus, visibility, timer and two shortcut layers interact | flags: none
 Admission: new-owner — stale global terminal-composition recovery
-Planned at: 694ea7b2
+Planned at: 1cfa7e75
 
 Must-nots: no synthetic input/text commit, shortcut dispatch from recovery, stale timer mutation or coupling to tab-rename composition.
 Real-dependency: task 1_2 — the focused integration witnesses both document-capture and xterm-local native composition precedence.
