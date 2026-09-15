@@ -8,7 +8,7 @@
 
 - [x] Gate 1: direction approved — user retained live modal ownership and selected the linearized two-phase prerequisite after review
 - [x] `asm change validate` passes — five serialized remediation waves
-- [x] Gate 2: remediation plan approved — user selected Approve & build
+- [x] Gate 2: plan approved — remediation accepted; user selected Approve & build
 
 ## Implement
 
