@@ -12,9 +12,9 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
-- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: `pnpm run check-types` passed; `pnpm exec biome check src` passed with 7 pre-existing warnings; `pnpm run test:unit` passed — 343 files / 8,270 tests
+- [x] Review done — cycle 1 round 1 WARN; non-gating F001/F002 fixed in `b754da16` and all affected witnesses re-verified
 - [ ] Gate: implementation approved
 - [ ] Blueprint sync complete _(`[-]` + reason only when `Blueprint: none`)_
 
@@ -40,7 +40,7 @@ Dependency handback: prerequisite `guard-terminal-capture-input` archived at `as
 Delivery order: reuse the archived prerequisite's classifier and production capture adapters while holding the shared `src/webview/main.ts` lease.
 Risk acceptance: user selected a 30-second inactivity timeout despite no browser-standard maximum composition duration; native event precedence mitigates premature recovery.
 Knowledge candidate: xterm 6 has no blur/visibility/timeout recovery for the app-owned composing flag | Surprise: VS Code aborts on focused-input blur but defines no wall-clock expiry | Evidence: installed `CompositionHelper.ts`; upstream `TextAreaEditContextInput` | Consumer: plan | Action: use abort-only recovery and preserve native `isComposing` precedence.
-Witnesses: OBL-1 pass — production installer blur/hidden/timeout emitted no message, xterm data, input, key or composition end; OBL-2 pass — exact-owner and retained-callback tracker suite; OBL-3 pass — tracker/native precedence in both capture adapters and xterm-local handler plus static single-instance wiring; OBL-4 pass — every invalidation protected observable successor state; OBL-5 pass — real rename overlay lifecycle preserved terminal owner/deadline and local commit semantics. Focused witness run: 5 files / 83 tests passed.
+Witnesses: OBL-1 pass — production installer blur/hidden/timeout emitted no message, xterm data, input, key or composition end; OBL-2 pass — exact-owner and retained-callback tracker suite; OBL-3 pass — tracker/native precedence in both capture adapters and xterm-local handler plus static single-instance wiring; OBL-4 pass — every invalidation protected observable successor state; OBL-5 pass — real rename overlay lifecycle preserved terminal owner/deadline and local commit semantics. Focused witness run after review remediation: 5 files / 84 tests passed, including literal deadline and listener-removal identity checks.
 Plan attack: user accepted source qualification, production-adapter witnesses and captured stale-callback testing. Follow-up evidence established that native CompositionEvent has no generation ID and UI Events mandates start→updates→end ordering.
 Oracle disposition: user selected application generations for timer callbacks only; native lifecycle correlates by active xterm source, inactive end is a no-op, and nonconforming same-textarea overlap remains a documented residual.
 Prior Gate 2 blocker resolved: archived `guard-terminal-capture-input` supplies the required adapters/classifier; OBL-3 and OBL-5 now depend only on this change's planned implementation witnesses.

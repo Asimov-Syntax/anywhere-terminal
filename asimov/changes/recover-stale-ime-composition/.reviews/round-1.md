@@ -28,8 +28,8 @@
 - Adjudication: Direct comparison of the production scheduler argument and test oracle shows both resolve from the same exported value, so a duration mutation changes actual and expected together.
 - Witness: none — the current oracle shares the production value and cannot catch the defining mutation
 - SuggestedFix: Make at least one scheduler-delay assertion independent of production, for example expect the literal `30_000`; retain the behavioral callback tests separately.
-- Status: accepted
-- Triage: Accepted as trivial within-contract verification remediation. The approved D2 contract fixes the deadline at 30 seconds, so a literal `30_000` witness closes the mutation without changing production behavior.
+- Status: fixed
+- Triage: Accepted as trivial within-contract verification remediation. Commit `b754da16` pins the independent literal `30_000` oracle; the tracker suite passes 12/12 without changing production behavior.
 - Provenance: same-change
 
 ### F002
@@ -47,8 +47,8 @@
 - Adjudication: Walking the mutated path shows disposal still sets `disposed`, clears owner state and invalidates the timer, which masks attached listeners from every current assertion.
 - Witness: none — post-disposal state is guarded independently of listener removal, so the current test cannot expose the mutation
 - SuggestedFix: Instrument registration/removal and assert that composition start/update/end, capture-phase blur and visibility listeners are removed with the same callback and capture identities when the installer disposer runs.
-- Status: accepted
-- Triage: Accepted as trivial within-contract verification remediation. D1 and D3 already require removal of all five installed listeners; callback and capture-identity assertions make that existing obligation mutation-sensitive without changing lifecycle semantics.
+- Status: fixed
+- Triage: Accepted as trivial within-contract verification remediation. Commit `b754da16` directly matches all five removal calls to their registered callback and capture identities; the tracker suite passes 12/12 without changing lifecycle semantics.
 - Provenance: same-change
 
 ## Accepted risk
