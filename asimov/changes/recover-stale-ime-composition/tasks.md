@@ -4,33 +4,46 @@
 
 - [ ] 1_1 Track current xterm composition and application recovery tokens
   - **Deps**: none
-  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership, composition-owner-correlation, recovery-callback-generation, stale-ime-composition-recovery, ime-recovery-is-abort-only}; design.md D1, design.md D2, design.md D3, design.md D5; design.md OBL-1, design.md OBL-2, design.md OBL-4, design.md OBL-5
+  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,composition-owner-correlation,recovery-callback-generation,stale-ime-composition-recovery,ime-recovery-is-abort-only}; design.md D1, design.md D2, design.md D3, design.md D5; design.md OBL-1, design.md OBL-2, design.md OBL-4, design.md OBL-5
   - **Boundary**: No xterm internal composition, tab-rename state, terminal input or text-commit behavior changes.
   - **Acceptance**:
     - Outcome: Current xterm ownership and application timer tokens control global composition recovery.
     - Verify: command pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts
   - **Plan**:
-    1. Add `src/webview/input/TerminalCompositionTracker.ts` using the prerequisite xterm-source classifier, current-owner identity, application timer tokens, an injected scheduler and abort-only reset.
-    2. Add `src/webview/input/TerminalCompositionTracker.test.ts` for owner focus loss, unrelated-source lifecycle events, hidden versus visible state, refreshed deadlines, inactive late end and valid owner replacement.
-    3. Retain and invoke cancelled timer callbacks directly after matching update, replacement start, native end and recovery so token validation cannot pass vacuously through `clearTimeout`.
-    4. Do not assert native event generations; record the UI Events ordering assumption and same-textarea nonconforming-browser residual from design D1.
+    1. Add `src/webview/input/TerminalCompositionTracker.ts` with exact initiating-element identity, direct reuse of the prerequisite xterm-source classifier, a 30-second constant, injected timeout scheduler, application tokens and abort-only state transitions.
+    2. Make the tracker own one installation-and-disposal seam: register document `compositionstart`, `compositionupdate`, `compositionend`, capture-phase `blur`, and `visibilitychange`; recover only when hidden; remove all listeners and become terminally inert on disposal. `main.ts` and integration tests SHALL only install this seam, never reproduce source filtering.
+    3. Add `src/webview/input/TerminalCompositionTracker.test.ts` using distinct initiating elements for unrelated lifecycle events, hidden versus visible state, owner replacement, inactive late end, listener removal and post-disposal no-ops.
+    4. Retain callbacks and establish a new active successor before invoking each retired callback for same-owner repeated start, matching update, A→B replacement, end→B, blur→B, hidden→B and timeout-recovery→B. After disposal, invoke the retained callback and dispatch later lifecycle events; state stays inactive.
+    5. Do not assert native event generations; record the UI Events ordering assumption and same-textarea nonconforming-browser residual from design D1.
 
-- [ ] 1_2 Enforce native composition precedence through production shortcut adapters
+- [ ] 1_2 Wire production tracker and native shortcut precedence
   - **Deps**: 1_1
-  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership, native-composition-signal-precedence}; design.md D1, design.md D4, design.md D5; design.md OBL-3, design.md OBL-5
-  - **Boundary**: Preserve the prerequisite capture-ownership policy, active-pane routing and the independent rename-overlay composition contract.
+  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,native-composition-signal-precedence}; design.md D1, design.md D2, design.md D4, design.md D5; design.md OBL-1, design.md OBL-3
+  - **Boundary**: Preserve capture ownership, active-pane routing, native paste and the independent rename-overlay composition contract.
   - **Acceptance**:
-    - Outcome: Both terminal shortcut layers preserve native composition precedence after global recovery.
-    - Verify: command pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts src/webview/input/TerminalCompositionIntegration.test.ts src/webview/InputHandler.test.ts src/webview/tabRenameOverlay.test.ts
+    - Outcome: Production tracker wiring and all shortcut layers preserve native composition precedence.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCompositionTracker.test.ts src/webview/input/TerminalCompositionIntegration.test.ts src/webview/input/TerminalCaptureOwnership.test.ts src/webview/InputHandler.test.ts && rg -Fq 'terminalCompositionTracker.install(document)' src/webview/main.ts
   - **Plan**:
-    1. Replace the module-level composition boolean and listeners in `src/webview/main.ts` with the tracker, filtering starts through the archived prerequisite classifier and correlating active lifecycle events by source.
-    2. Apply tracker-or-native composition suppression in `src/webview/input/TerminalCaptureOwnership.ts` and add `src/webview/input/TerminalCompositionIntegration.test.ts` for timeout followed by `isComposing=true` Shift+Enter through the production capture adapter.
-    3. Extend `src/webview/InputHandler.ts` and `src/webview/InputHandler.test.ts` with independent native-event precedence in the xterm-local layer.
-    4. Drive composition events from the real tab-rename input in the integration witness and rerun `src/webview/tabRenameOverlay.test.ts` to prove both local behavior and global non-adoption.
+    1. Replace the module-level composition boolean and ad hoc listeners in `src/webview/main.ts` with one `TerminalCompositionTracker`; call `terminalCompositionTracker.install(document)` in bootstrap and connect its returned disposal to page teardown. Main SHALL not classify sources or reconstruct lifecycle listeners.
+    2. In `src/webview/input/TerminalCaptureOwnership.ts`, apply tracker-or-native suppression after ownership in both raw and paste-shortcut capture. Extend `src/webview/input/TerminalCaptureOwnership.test.ts` and add `src/webview/input/TerminalCompositionIntegration.test.ts`: after tracker timeout, native `isComposing=true` Shift+Enter emits no raw input and native platform-modifier+V performs no dedupe, pane, timer, clipboard or adapter-message work while remaining unconsumed. Retain modal-before-composition tests.
+    3. Extend `src/webview/InputHandler.ts` and `src/webview/InputHandler.test.ts` with independent native-event precedence using otherwise intercepted platform-modifier+K while tracker state is inactive; assert no clear, selection, clipboard or message effect.
+    4. Through the same production tracker installer, drive owner blur, hidden transition and timeout in `src/webview/input/TerminalCompositionIntegration.test.ts`; assert no post message, xterm `onData`, synthetic input, key event or shortcut dispatch, or synthetic `compositionend`.
 
-- [ ] 1_3 Reconcile IME lifecycle documentation
+- [ ] 1_3 Prove rename isolation through production lifecycle
   - **Deps**: 1_2
-  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership, composition-owner-correlation, recovery-callback-generation, stale-ime-composition-recovery, ime-recovery-is-abort-only, native-composition-signal-precedence}; design.md D1, design.md D2, design.md D3, design.md D4, design.md D5; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
+  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,composition-owner-correlation,ime-recovery-is-abort-only}; design.md D1, design.md D2, design.md D5; design.md OBL-1, design.md OBL-5
+  - **Boundary**: No tab-rename implementation, commit semantics, focus policy or terminal input behavior changes.
+  - **Acceptance**:
+    - Outcome: Rename composition leaves terminal ownership unchanged.
+    - Verify: command pnpm exec vitest run src/webview/input/TerminalCompositionIntegration.test.ts src/webview/tabRenameOverlay.test.ts
+  - **Plan**:
+    1. In `src/webview/input/TerminalCompositionIntegration.test.ts`, begin active xterm composition A through the production tracker installer, open the actual `showRenameOverlay()` input, and dispatch bubbling rename composition start, update and end.
+    2. Prove A and its deadline remain unchanged; rename Enter and blur remain locally suppressed during composition; no terminal ingress occurs; rename commits normally only after its own native end.
+    3. Retain `src/webview/tabRenameOverlay.test.ts` as the local-contract witness and change it only if integration requires a non-vacuous production shape.
+
+- [ ] 1_4 Reconcile IME lifecycle documentation
+  - **Deps**: 1_3
+  - **Refs**: specs/input-handler/spec.md#{terminal-composition-source-ownership,terminal-composition-lifecycle-installation,composition-owner-correlation,recovery-callback-generation,stale-ime-composition-recovery,ime-recovery-is-abort-only,native-composition-signal-precedence}; design.md D1, design.md D2, design.md D3, design.md D4, design.md D5; asimov/specs/design-doc-accuracy/spec.md#keyboard-input-documentation
   - **Acceptance**:
     - Outcome: Keyboard documentation records source ownership, timer generations, native ordering and rename isolation.
     - Verify: none — documentation-only contract reconciliation
