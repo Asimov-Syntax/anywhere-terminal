@@ -82,6 +82,9 @@ export async function getIgnoredPaths(workspaceRoot: string, absolutePaths: read
       finish(ignored);
     });
 
+    // git can exit (e.g. not a repo) before reading stdin; the resulting EPIPE
+    // would otherwise be an uncaught stream error. "close" still settles.
+    proc.stdin.on("error", () => {});
     // NUL-terminate every path and close stdin so git starts processing.
     proc.stdin.end(`${absolutePaths.join("\0")}\0`);
   });
