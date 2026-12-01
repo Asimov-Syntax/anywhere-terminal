@@ -158,6 +158,19 @@
           "default": "",
           "description": "Font family for the terminal. Leave empty to inherit from VS Code (terminal.integrated.fontFamily → editor.fontFamily → monospace)."
         },
+        "anywhereTerminal.gpuAcceleration": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Use the WebGL renderer, falling back to the DOM renderer if WebGL is unavailable.",
+            "Always use the DOM renderer. Use this if terminal text renders at the wrong size or spacing."
+          ],
+          "default": "auto",
+          "description": "Controls whether the terminal uses GPU (WebGL) rendering."
+        },
         "anywhereTerminal.cursorBlink": {
           "type": "boolean",
           "default": true,

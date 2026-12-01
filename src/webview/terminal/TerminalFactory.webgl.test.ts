@@ -89,7 +89,7 @@ function makeFactory(): TerminalFactory {
     tabLayouts: new Map(),
     tabActivePaneIds: new Map(),
     activeTabId: null,
-    currentConfig: undefined,
+    currentConfig: { ...CONFIG },
   };
   return new TerminalFactory({
     themeManager: { getTheme: () => ({}), getMinimumContrastRatio: () => 1 } as any,
@@ -134,7 +134,7 @@ describe("WebGL context-loss repaint", () => {
     expect(instance.terminal.refresh).toHaveBeenCalledExactlyOnceWith(0, instance.terminal.rows - 1);
     // Exact warning text is a preserved contract, not paraphrased.
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      "[AnyWhere Terminal] WebGL context lost, falling back to canvas renderer",
+      "[AnyWhere Terminal] WebGL context lost, falling back to DOM renderer",
     );
 
     // Factory-scoped failure memory: a later terminal must not retry WebGL.
@@ -157,7 +157,7 @@ describe("WebGL context-loss repaint", () => {
     expect(addon.dispose).toHaveBeenCalledTimes(1);
     expect(terminal.refresh).toHaveBeenCalledExactlyOnceWith(0, terminal.rows - 1);
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      "[AnyWhere Terminal] WebGL context lost, falling back to canvas renderer",
+      "[AnyWhere Terminal] WebGL context lost, falling back to DOM renderer",
     );
 
     // Failure memory is shared across both open paths, not path-local.
@@ -186,7 +186,7 @@ describe("WebGL context-loss repaint", () => {
     const instance = factory.createTerminal("pane-1", "Terminal 1", CONFIG, true);
 
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-      "[AnyWhere Terminal] WebGL renderer failed, using canvas fallback for all future terminals",
+      "[AnyWhere Terminal] WebGL renderer failed, using DOM renderer for all future terminals",
     );
     expect(instance.terminal.refresh).not.toHaveBeenCalled();
   });

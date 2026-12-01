@@ -9,7 +9,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
-import type { HoverPreviewSettings, TerminalConfig } from "../../types/messages";
+import type { GpuAcceleration, HoverPreviewSettings, TerminalConfig } from "../../types/messages";
 import type { VaultSessionDetail } from "../../vault/types";
 import { type ClipboardProvider, createKeyEventHandler } from "../InputHandler";
 import { FilePathLinkProvider } from "../links/FilePathLinkProvider";
@@ -76,6 +76,9 @@ export class TerminalFactory {
   /** Whether WebGL initialization has failed — prevents retrying on subsequent terminals. */
   private webglFailed = false;
 
+  /** Live WebGL addons, so `gpuAcceleration` can be switched without recreating terminals. */
+  private readonly webglAddons = new WeakMap<Terminal, WebglAddon>();
+
   /** Monotonic counter for subagent-preview request-correlation ids. */
   private subagentReqSeq = 0;
 
@@ -127,21 +130,42 @@ export class TerminalFactory {
    */
   attachDeferredTerminal(instance: { terminal: Terminal; container: HTMLDivElement }): void {
     instance.terminal.open(instance.container);
-    if (!this.webglFailed) {
-      try {
-        const webglAddon = new WebglAddon();
-        webglAddon.onContextLoss(() => {
-          webglAddon.dispose();
-          this.webglFailed = true;
-          console.warn("[AnyWhere Terminal] WebGL context lost, falling back to canvas renderer");
-          instance.terminal.refresh(0, instance.terminal.rows - 1);
-        });
-        instance.terminal.loadAddon(webglAddon);
-      } catch {
-        this.webglFailed = true;
-        console.warn("[AnyWhere Terminal] WebGL renderer failed, using canvas fallback for all future terminals");
-      }
+    this.enableWebglRenderer(instance.terminal, this.store.currentConfig.gpuAcceleration);
+  }
+
+  /**
+   * Load the WebGL renderer onto an opened terminal unless the user turned GPU
+   * acceleration off or WebGL already failed in this webview. Must run after
+   * `terminal.open()` — the addon attaches to the rendered element.
+   */
+  private enableWebglRenderer(terminal: Terminal, gpuAcceleration: GpuAcceleration | undefined): void {
+    if (gpuAcceleration === "off" || this.webglFailed || this.webglAddons.has(terminal)) {
+      return;
     }
+    try {
+      const webglAddon = new WebglAddon();
+      webglAddon.onContextLoss(() => {
+        this.disableWebglRenderer(terminal);
+        this.webglFailed = true;
+        console.warn("[AnyWhere Terminal] WebGL context lost, falling back to DOM renderer");
+        terminal.refresh(0, terminal.rows - 1);
+      });
+      terminal.loadAddon(webglAddon);
+      this.webglAddons.set(terminal, webglAddon);
+    } catch {
+      this.webglFailed = true;
+      console.warn("[AnyWhere Terminal] WebGL renderer failed, using DOM renderer for all future terminals");
+    }
+  }
+
+  /** Dispose the terminal's WebGL renderer; xterm reverts to its DOM renderer. */
+  private disableWebglRenderer(terminal: Terminal): void {
+    const webglAddon = this.webglAddons.get(terminal);
+    if (!webglAddon) {
+      return;
+    }
+    this.webglAddons.delete(terminal);
+    webglAddon.dispose();
   }
 
   /**
@@ -420,24 +444,7 @@ export class TerminalFactory {
     // asimov/changes/restore-terminal-sessions/design.md D8).
     if (!options?.deferOpen) {
       terminal.open(container);
-
-      // Try to enable WebGL renderer for better rendering on Retina displays.
-      // Only meaningful AFTER open() — opening attaches the canvas.
-      if (!this.webglFailed) {
-        try {
-          const webglAddon = new WebglAddon();
-          webglAddon.onContextLoss(() => {
-            webglAddon.dispose();
-            this.webglFailed = true;
-            console.warn("[AnyWhere Terminal] WebGL context lost, falling back to canvas renderer");
-            terminal.refresh(0, terminal.rows - 1);
-          });
-          terminal.loadAddon(webglAddon);
-        } catch {
-          this.webglFailed = true;
-          console.warn("[AnyWhere Terminal] WebGL renderer failed, using canvas fallback for all future terminals");
-        }
-      }
+      this.enableWebglRenderer(terminal, config.gpuAcceleration);
     }
 
     // Wire resize event -> send resize message to extension
@@ -567,6 +574,9 @@ export class TerminalFactory {
     if (config.fontFamily !== undefined) {
       this.store.currentConfig.fontFamily = config.fontFamily;
     }
+    if (config.gpuAcceleration !== undefined) {
+      this.store.currentConfig.gpuAcceleration = config.gpuAcceleration;
+    }
 
     const needsRefit = config.fontSize !== undefined || config.fontFamily !== undefined;
 
@@ -586,6 +596,16 @@ export class TerminalFactory {
       if (config.fontFamily !== undefined) {
         // Empty fontFamily falls back to CSS variable → 'monospace'
         term.options.fontFamily = config.fontFamily || this.getFontFamily();
+      }
+
+      // Deferred-open terminals have no element yet; attachDeferredTerminal
+      // applies the current setting when they open.
+      if (config.gpuAcceleration !== undefined && term.element) {
+        if (config.gpuAcceleration === "off") {
+          this.disableWebglRenderer(term);
+        } else {
+          this.enableWebglRenderer(term, config.gpuAcceleration);
+        }
       }
 
       // Refit after font changes (affects cell dimensions)

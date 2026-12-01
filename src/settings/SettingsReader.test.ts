@@ -330,10 +330,21 @@ describe("readTerminalConfig", () => {
       fontFamily: "Fira Code",
       cursorBlink: false,
       scrollback: 5000,
+      gpuAcceleration: "auto",
     });
     // Should NOT have shell/cwd fields
     expect("shell" in config).toBe(false);
     expect("cwd" in config).toBe(false);
+  });
+
+  it("passes gpuAcceleration 'off' through to the webview config", () => {
+    __setConfigValues({ "anywhereTerminal.gpuAcceleration": "off" });
+    expect(readTerminalConfig().gpuAcceleration).toBe("off");
+  });
+
+  it("falls back to 'auto' for an unrecognised gpuAcceleration value", () => {
+    __setConfigValues({ "anywhereTerminal.gpuAcceleration": "on" });
+    expect(readTerminalConfig().gpuAcceleration).toBe("auto");
   });
 });
 

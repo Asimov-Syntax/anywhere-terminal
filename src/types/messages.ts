@@ -20,7 +20,12 @@ export interface TerminalConfig {
   scrollback: number;
   /** Font family (empty string = inherit from VS Code) */
   fontFamily: string;
+  /** Renderer selection; absent is treated as "auto". */
+  gpuAcceleration?: GpuAcceleration;
 }
+
+/** `auto` loads the WebGL renderer; `off` keeps xterm's DOM renderer. */
+export type GpuAcceleration = "auto" | "off";
 
 // ─── File-Tree RPC Types ────────────────────────────────────────────
 // See: asimov/changes/port-vscode-async-data-tree/design.md § Interfaces, D10
