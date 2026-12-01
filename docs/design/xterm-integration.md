@@ -124,16 +124,16 @@ All addons are bundled by esbuild — none are fetched at runtime.
 
 ### WebGL Loading Strategy
 
-WebGL is loaded immediately after `terminal.open()`. There is no `gpuAcceleration` setting.
+WebGL is loaded immediately after `terminal.open()` unless `anywhereTerminal.gpuAcceleration` is `"off"`. Both open paths call `enableWebglRenderer()`; `applyConfig()` loads or disposes the addon on already-opened terminals when the setting changes.
 
-1. If `webglFailed` is already set, skip entirely (`TerminalFactory.ts:66,412`).
-2. Construct `new WebglAddon()`, register `onContextLoss` → dispose, set `webglFailed = true`, then refresh every visible row so canvas paints immediately.
+1. If the setting is `"off"`, `webglFailed` is already set, or the terminal already has an addon, skip entirely (`TerminalFactory.ts:66,412`).
+2. Construct `new WebglAddon()`, register `onContextLoss` → dispose, set `webglFailed = true`, then refresh every visible row so the DOM renderer paints immediately.
 3. `terminal.loadAddon(webglAddon)`.
-4. A synchronous throw sets `webglFailed = true` without a refresh because canvas already owns the initial frame.
+4. A synchronous throw sets `webglFailed = true` without a refresh because the DOM renderer already owns the initial frame.
 
 `webglFailed` is a **per-factory instance field** (`TerminalFactory.ts:66`), and there is exactly one factory per webview (`main.ts:109`) — so one failure disables WebGL for every subsequent terminal in that webview.
 
-The same block is duplicated in `attachDeferredTerminal()` (`TerminalFactory.ts:115-131`), used by the session-restore path which calls `terminal.open()` late (see §6).
+`attachDeferredTerminal()` calls the same helper after the session-restore path's late `terminal.open()` (see §6).
 
 ---
 
@@ -475,5 +475,5 @@ All paths relative to `src/webview/`.
 | Session lifecycle, PTY ownership | `SessionManager` on the host; a pane is a webview object over a host session (`webview-provider.md` §9) |
 | Message payload shapes | `src/types/messages.ts` and `message-protocol.md` |
 
-Deliberate non-goals: no renderer preference setting (WebGL is attempted once, then remembered as failed), no addon lazy-loading, and no second `TerminalFactory` per split root — panes share the webview's single factory.
+Deliberate non-goals: no renderer choice beyond the `gpuAcceleration` opt-out (a WebGL failure is still remembered per factory), no addon lazy-loading, and no second `TerminalFactory` per split root — panes share the webview's single factory.
 

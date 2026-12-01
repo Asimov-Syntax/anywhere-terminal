@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-01
+
+### Added
+
+- **`anywhereTerminal.gpuAcceleration` setting.** Set it to `"off"` to always use the DOM renderer when terminal text renders at the wrong size or spacing under WebGL. The default `"auto"` keeps WebGL, and changes apply to open terminals without reloading.
+
+### Fixed
+
+- **Terminals repaint after a WebGL context loss.** The fallback renderer now redraws every visible row immediately instead of staying blank until new output arrives.
+- **Dialogs keep keyboard shortcuts and paste out of the terminal.** While a modal is open, terminal shortcuts and pastes aimed at xterm are consumed instead of reaching the shell.
+- **Terminal shortcuts recover from a missed IME composition end.** A stale composition state is cleared on blur, when the view is hidden, or after 30 seconds of inactivity, instead of disabling shortcuts until reload.
+- **Clipboard image pastes no longer cross panes.** Image paste and capture across the sidebar, panel and editor terminals are serialized and correlated with the terminal that requested them, so overlapping pastes cannot deliver another pane's image, and an image is not inserted if a dialog opened in the meantime.
+
 ## [0.19.1] — 2026-09-08
 
 ### Changed
