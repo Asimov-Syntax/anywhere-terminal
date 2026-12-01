@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as vscode from "vscode";
 import * as PtyManager from "../pty/PtyManager";
-import type { TerminalConfig } from "../types/messages";
+import type { GpuAcceleration, TerminalConfig } from "../types/messages";
 
 // ─── Constants ──────────────────────────────────────────────────────
 
@@ -116,7 +116,13 @@ export function readTerminalConfig(): TerminalConfig {
     ),
     cursorBlink: config.get<boolean>("cursorBlink") ?? true,
     scrollback: config.get<number>("scrollback") ?? DEFAULT_SCROLLBACK,
+    gpuAcceleration: resolveGpuAcceleration(config.get<string>("gpuAcceleration")),
   };
+}
+
+/** A hand-edited value that is neither option falls back to the default rather than reaching the webview. */
+function resolveGpuAcceleration(value: string | undefined): GpuAcceleration {
+  return value === "off" ? "off" : "auto";
 }
 
 /**
