@@ -137,7 +137,11 @@ export class VaultLauncher {
       throw new VaultLaunchError(`No vault session: ${entryId}`, "unknown-entry");
     }
     const { entry } = target;
-    if (entry.canResume === false || (entry.agent === "cursor" && !isCursorCliResumableEntry(entry))) {
+    if (
+      entry.canResume === false ||
+      (entry.agent === "cursor" && !isCursorCliResumableEntry(entry)) ||
+      (entry.agent === "antigravity" && (entry.source === "ide" || entry.sessionId.startsWith("ide:")))
+    ) {
       throw new VaultLaunchError(`Resume is not supported for ${entryId}`, "resume-unsupported");
     }
     if (!(await target.verify())) {

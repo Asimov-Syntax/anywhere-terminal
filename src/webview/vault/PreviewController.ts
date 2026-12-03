@@ -33,7 +33,7 @@ import {
 } from "./previewTimeline";
 import { buildPreviewMeta, loadingBody, type MetaCopyTarget } from "./renderAtoms";
 import type { VaultPanelPostMessage } from "./VaultPanel";
-import { beginInlineRename, canResumeVaultEntry, cursorSourceLabel } from "./vaultListView";
+import { beginInlineRename, canResumeVaultEntry, entrySourceInfo } from "./vaultListView";
 
 /** Timeline items requested on the first open, and the step added per load-more. */
 const PREVIEW_LIMIT_DEFAULT = 400;
@@ -654,13 +654,13 @@ export class PreviewController {
     this.shell.disposeTooltips();
     const label = agentLabel(entry.agent);
     const meta = buildPreviewMeta(entry, detail, (target) => this.copyMeta(entry, target));
-    const sourceLabel = cursorSourceLabel(entry);
-    if (sourceLabel) {
+    const sourceInfo = entrySourceInfo(entry);
+    if (sourceInfo) {
       const term = document.createElement("dt");
       term.textContent = "Source";
       const value = document.createElement("dd");
       value.className = "vault-preview-meta-text";
-      value.textContent = `Cursor ${sourceLabel}`;
+      value.textContent = sourceInfo.full;
       meta.element.append(term, value);
     }
     const { element, disposers } = buildPreviewHeaderDom(

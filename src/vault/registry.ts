@@ -203,9 +203,65 @@ const cursor: AgentVaultDefinition = {
   ],
 };
 
+const antigravity: AgentVaultDefinition = {
+  id: "antigravity",
+  displayName: "Antigravity",
+  detect: { executable: "agy" },
+  sessionStore: {
+    format: "sqlite",
+    pathTemplate:
+      "~/.gemini/antigravity-cli/conversation_summaries.db; ~/.gemini/antigravity/conversation_summaries.db",
+  },
+  sessionIdSource: "conversation_summaries.conversation_id",
+  // agy --resume <sessionId> [--model <m>] [--mode <mode>] [--effort <e>] [--agent <a>]
+  resumeCommand: {
+    executable: "agy",
+    args: [
+      "--resume",
+      "{{sessionId}}",
+      { flag: "--model", from: "model" },
+      { flag: "--mode", from: "permissionMode" },
+      { flag: "--effort", from: "reasoningEffort" },
+      { flag: "--agent", from: "agent" },
+    ],
+  },
+  // agy [--model <m>] [--effort <e>] [--agent <a>] --prompt-interactive "<prompt>"
+  // Note: `--prompt` in agy is non-interactive print mode; `--prompt-interactive` keeps the REPL open.
+  continueCommand: {
+    executable: "agy",
+    args: [
+      { flag: "--model", from: "model" },
+      { flag: "--effort", from: "reasoningEffort" },
+      { flag: "--agent", from: "agent" },
+      "--prompt-interactive",
+      "{{prompt}}",
+    ],
+  },
+  // agy [--mode <m>|--dangerously-skip-permissions] [--prompt-interactive "<prompt>"]
+  startCommand: {
+    executable: "agy",
+    args: [{ prompt: true, flag: "--prompt-interactive" }],
+  },
+  cwdPolicy: "preserve",
+  permissionChoices: [
+    { id: "accept-edits", label: "Accept edits", args: ["--mode", "accept-edits"] },
+    { id: "plan", label: "Plan only", args: ["--mode", "plan"] },
+    { id: "auto", label: "Auto (edits & safe commands)", args: ["--mode", "auto"] },
+    {
+      id: "dangerously-skip-permissions",
+      label: "Bypass permission checks",
+      dangerous: true,
+      args: ["--dangerously-skip-permissions"],
+    },
+  ],
+};
+
 // `satisfies Record<VaultAgentId, …>` makes omitting an agent a compile error
 // while keeping the public map string-indexable (callers pass `entry.agent`).
-const AGENT_RECORD = { claude, codex, opencode, cursor } satisfies Record<VaultAgentId, AgentVaultDefinition>;
+const AGENT_RECORD = { claude, codex, opencode, cursor, antigravity } satisfies Record<
+  VaultAgentId,
+  AgentVaultDefinition
+>;
 
 export const AGENT_REGISTRY: Record<string, AgentVaultDefinition> = AGENT_RECORD;
 

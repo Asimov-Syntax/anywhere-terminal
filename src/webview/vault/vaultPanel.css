@@ -36,6 +36,7 @@
   --vault-accent-codex: oklch(0.74 0.09 165);
   --vault-accent-opencode: oklch(0.74 0.1 285);
   --vault-accent-cursor: oklch(0.72 0.11 230);
+  --vault-accent-antigravity: oklch(0.73 0.13 350);
 }
 
 /* Fit the header even when ultra-narrow navigation needs a second row. */
@@ -480,6 +481,9 @@
 .vault-badge--cursor {
   --_accent: var(--vault-accent-cursor);
 }
+.vault-badge--antigravity {
+  --_accent: var(--vault-accent-antigravity);
+}
 
 /* Agent marker dot — accent-colored, replaces the per-row brand badge. */
 .vault-row-dot {
@@ -502,6 +506,9 @@
 .vault-row-dot--cursor {
   background: var(--vault-accent-cursor);
 }
+.vault-row-dot--antigravity {
+  background: var(--vault-accent-antigravity);
+}
 
 /* Title — single line, ellipsis. */
 .vault-row-title {
@@ -514,19 +521,23 @@
   min-width: 0;
 }
 .vault-row-source {
+  --_source-accent: var(--vault-accent-cursor);
   display: inline-flex;
   align-items: center;
   margin-left: 6px;
   padding: 0 4px;
-  border: 1px solid color-mix(in srgb, var(--vault-accent-cursor) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--_source-accent) 55%, transparent);
   border-radius: 999px;
-  color: var(--vault-accent-cursor);
+  color: var(--_source-accent);
   font-size: 9px;
   font-weight: 700;
   line-height: 14px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   vertical-align: 1px;
+}
+.vault-row-source--antigravity {
+  --_source-accent: var(--vault-accent-antigravity);
 }
 
 /* cwd chip — folder icon + leaf segment, mono, dim. Single-line. */
@@ -732,6 +743,9 @@
 }
 .vault-preview--cursor {
   --vault-user-accent: var(--vault-accent-cursor);
+}
+.vault-preview--antigravity {
+  --vault-user-accent: var(--vault-accent-antigravity);
 }
 .vault-preview.is-open {
   display: flex;

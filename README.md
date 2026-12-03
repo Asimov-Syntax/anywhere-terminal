@@ -2,7 +2,7 @@
 
 **A real terminal you can put anywhere in VS Code or Cursor — and a home base for your AI coding agents.**
 
-Sidebar, secondary sidebar, bottom panel, or an editor tab. Split it, tab it, theme it. Then preview and continue **Claude Code · Codex · OpenCode · Cursor Agent CLI · Cursor IDE** history, resume compatible CLI chats, open file paths straight from agent output, and keep your shell alive across reloads.
+Sidebar, secondary sidebar, bottom panel, or an editor tab. Split it, tab it, theme it. Then preview and continue **Claude Code · Codex · OpenCode · Cursor Agent CLI · Cursor IDE · Antigravity CLI · Antigravity IDE** history, resume compatible CLI chats, open file paths straight from agent output, and keep your shell alive across reloads.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![VS Code](https://img.shields.io/badge/VS%20Code-1.105%2B-007ACC.svg)

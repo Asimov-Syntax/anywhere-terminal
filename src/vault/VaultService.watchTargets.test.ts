@@ -15,7 +15,7 @@ const svc = new VaultService();
 describe("VaultService.getStoreWatchTargets", () => {
   const targets = svc.getStoreWatchTargets();
 
-  it("declares exactly four non-Cursor targets, by shape and not by path alone", () => {
+  it("declares exactly four unscoped targets, by shape and not by path alone", () => {
     // A find-by-glob check passes even if a target grows a stray field, loses its
     // agent scoping, or is silently duplicated. Pin the whole set instead.
     const other = targets.filter((target) => target.agent === undefined);
@@ -25,7 +25,25 @@ describe("VaultService.getStoreWatchTargets", () => {
       { baseDir: expect.stringMatching(/sessions$/), glob: "**/*.jsonl" },
       { baseDir: expect.stringMatching(/opencode$/), glob: "opencode.db*" },
     ]);
-    expect(targets).toHaveLength(8);
+    expect(targets).toHaveLength(10);
+  });
+
+  it("watches both Antigravity CLI and IDE summary stores with agent-scoped events", () => {
+    const antigravity = targets.filter((target) => target.agent === "antigravity");
+    expect(antigravity).toEqual([
+      {
+        baseDir: expect.stringContaining(path.join(".gemini", "antigravity-cli")),
+        glob: "conversation_summaries.db*",
+        events: ["create", "change", "delete"],
+        agent: "antigravity",
+      },
+      {
+        baseDir: expect.stringContaining(path.join(".gemini", "antigravity")),
+        glob: "conversation_summaries.db*",
+        events: ["create", "change", "delete"],
+        agent: "antigravity",
+      },
+    ]);
   });
 
   it("watches each Cursor source with source-targeted events", () => {

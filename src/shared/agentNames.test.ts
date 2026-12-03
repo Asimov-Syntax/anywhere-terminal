@@ -6,6 +6,7 @@ describe("matchTitleAgentName", () => {
     expect(matchTitleAgentName("claude")).toBe("claude");
     expect(matchTitleAgentName("codex")).toBe("codex");
     expect(matchTitleAgentName("opencode")).toBe("opencode");
+    expect(matchTitleAgentName("antigravity")).toBe("antigravity");
   });
 
   it("matches a name sitting among other words", () => {

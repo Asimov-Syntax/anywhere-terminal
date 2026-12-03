@@ -41,6 +41,7 @@ function tokenPattern(name: string): RegExp {
  */
 export const TITLE_AGENT_NAMES: ReadonlyArray<{ token: string; agent: VaultAgentId }> = [
   { token: "cursor-agent", agent: "cursor" },
+  { token: "antigravity", agent: "antigravity" },
   { token: "opencode", agent: "opencode" },
   { token: "claude", agent: "claude" },
   { token: "codex", agent: "codex" },
