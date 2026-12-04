@@ -36,7 +36,7 @@
 
 ## 3. Hook environment
 
-- [ ] 3_1 Select no configuration directory when OpenCode 2 is installed
+- [x] 3_1 Select no configuration directory when OpenCode 2 is installed — verified: pnpm exec vitest run src/agentHooks/opencodeConfigDir.generation.test.ts && pnpm run check-types && pnpm exec biome check src/agentHooks src/extension.ts src/opencode && pnpm exec vitest run src/agentHooks/hookEnvironment.test.ts src/extension.worktreeAssembly.test.ts exit 0
   - **Deps**: 1_1
   - **Refs**: specs/agent-hook-identity/spec.md#reporting-preserves-the-user-s-own-opencode-configuration, design.md#d3-the-hook-environment-omits-the-config-directory-on-v2
   - **Acceptance**:

@@ -1,17 +1,21 @@
 // src/agentHooks/opencodeConfigDir.ts — The configuration directory AnyWhere
 // Terminal owns, holding exactly one plugin.
 //
-// OpenCode reads `OPENCODE_CONFIG_DIR` as one MORE configuration directory, not
-// as a replacement (measured on 1.18: `config/paths.ts` returns the global dir,
-// the project `.opencode` dirs, and this one), and scans every one of them for
-// `{plugin,plugins}/*.{ts,js}`. So a directory holding one plugin file is the
-// whole mechanism — the user's own configuration is never read, copied, or
+// OpenCode 1.x reads `OPENCODE_CONFIG_DIR` as one MORE configuration directory,
+// not as a replacement (measured on 1.18: `config/paths.ts` returns the global
+// dir, the project `.opencode` dirs, and this one), and scans every one of them
+// for `{plugin,plugins}/*.{ts,js}`. So a directory holding one plugin file is
+// the whole mechanism — the user's own configuration is never read, copied, or
 // mirrored.
+//
+// OpenCode 2.x reads the same variable as a REPLACEMENT for ~/.config/opencode,
+// so on 2.x no terminal is given it (adapt-opencode-launch-to-v2 D3).
 //
 // See: asimov/changes/agent-session-hook-identity/design.md D2.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { type OpenCodeGenerationProbe, openCodeGeneration } from "../opencode/generation";
 import { buildOpenCodePluginSource, OPENCODE_PLUGIN_FILE } from "./opencodePlugin";
 
 export const OPENCODE_CONFIG_DIR_ENV = "OPENCODE_CONFIG_DIR";
@@ -66,4 +70,21 @@ export async function installOpenCodePlugin(options: OpenCodeConfigDirOptions): 
     return {};
   }
   return { [OPENCODE_CONFIG_DIR_ENV]: configDir };
+}
+
+/**
+ * What one new terminal gets from the installed plugin: nothing on OpenCode 2.x.
+ *
+ * Read per terminal, never waiting: `latest()` answers from the cached verdict
+ * and refreshes a stale one in the background. With reporting off there is
+ * nothing to withhold, so the probe is not run at all.
+ */
+export function openCodeTerminalEnvironment(
+  installed: Record<string, string>,
+  generation: Pick<OpenCodeGenerationProbe, "latest"> = openCodeGeneration,
+): Record<string, string> {
+  if (Object.keys(installed).length === 0) {
+    return installed;
+  }
+  return generation.latest() === "v2" ? {} : installed;
 }
