@@ -112,6 +112,11 @@ export function renderRow(
   if (shownTitle) {
     titleEl.dataset.tip = shownTitle;
   }
+  // The badge sits beside the title, not inside it: inside, the title's ellipsis
+  // clipped the badge first, hiding CLI/IDE (and so resumability) on long titles.
+  const mainEl = document.createElement("span");
+  mainEl.className = "vault-row-main";
+  mainEl.appendChild(titleEl);
   const sourceInfo = entrySourceInfo(entry);
   if (sourceInfo) {
     const sourceBadge = document.createElement("span");
@@ -121,9 +126,9 @@ export function renderRow(
     }
     sourceBadge.textContent = sourceInfo.badge;
     sourceBadge.setAttribute("aria-label", sourceInfo.full);
-    titleEl.appendChild(sourceBadge);
+    mainEl.appendChild(sourceBadge);
   }
-  row.appendChild(titleEl);
+  row.appendChild(mainEl);
   // The row is the focus owner, so it carries the hint too: `closest()` only
   // looks upwards, and a keyboard user never lands on the title span. A nearer
   // descendant hint still wins under the pointer.

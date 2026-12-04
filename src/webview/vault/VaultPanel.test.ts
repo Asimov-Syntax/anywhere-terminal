@@ -2121,6 +2121,22 @@ describe("VaultPanel session preview (redesign 5_2)", () => {
     expect(host.querySelector(".vault-preview-notice")?.textContent).toBe("Index only.");
   });
 
+  it("keeps the source badge outside the ellipsized title so a long title cannot clip it", () => {
+    const host = createHost();
+    const panel = new VaultPanel({ host, postMessage: () => {}, getInitialCollapsed: () => false });
+    const long = "an Antigravity conversation title far too long to fit inside a sidebar row";
+    panel.render(
+      result([entry({ id: "antigravity:ide:c1", agent: "antigravity", source: "ide", canResume: false, title: long })]),
+    );
+    const titleEl = host.querySelector(".vault-row-title");
+    const badge = host.querySelector(".vault-row-source");
+    expect(titleEl?.textContent).toBe(long);
+    expect(badge?.textContent).toBe("IDE");
+    expect(titleEl?.contains(badge ?? null)).toBe(false);
+    expect(badge?.parentElement).toBe(titleEl?.parentElement);
+    expect(host.querySelector(".vault-action--resume")).toBeNull();
+  });
+
   it("opens a compatible Cursor chat preview while Resume remains explicit", () => {
     const host = createHost();
     const posted: Array<{ type: string; entryId?: string | null }> = [];
