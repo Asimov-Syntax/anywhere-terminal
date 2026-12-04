@@ -498,6 +498,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // Allow late deactivate() to find this singleton without re-routing.
   _activeSessionManager = sessionManager;
+  // Before the providers below can consume restored snapshots.
+  await sessionManager.verifyRestoredAgentIdentity();
 
   // Per-agent hook authority is granted only after the current destination
   // reconciles. Claude resolves its settings path inside every install/remove,

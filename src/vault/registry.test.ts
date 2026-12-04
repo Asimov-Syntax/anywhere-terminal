@@ -183,6 +183,9 @@ describe("detectLaunchTargets — continue", () => {
       if (file === "opencode") {
         throw new Error("command not found");
       }
+      if (file === "agent" && args[0] === "--version") {
+        return { stdout: "2026.12.02-8b70b6c", stderr: "" };
+      }
       if (file === "agent" && args[0] === "--help") {
         return {
           stdout: "Cursor Agent\nUsage: agent [prompt]\n--resume <id>\n--mode <mode> plan\n--force",
@@ -254,6 +257,9 @@ describe("start capability", () => {
 
 describe("detectLaunchTargets", () => {
   const installed = vi.fn(async (file: string, args: string[]) => {
+    if (file === "agent" && args[0] === "--version") {
+      return { stdout: "2026.12.02-8b70b6c", stderr: "" };
+    }
     if (file === "agent" && args[0] === "--help") {
       return { stdout: "Cursor Agent\nUsage: agent [prompt]\n--resume <id>\n--mode <mode> plan\n--force", stderr: "" };
     }

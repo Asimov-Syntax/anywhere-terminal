@@ -36,6 +36,18 @@ function hasPositionalPrompt(usageTail: string): boolean {
   });
 }
 
+// A whole flag or word: `--mode` must not be satisfied by Grok Build's `--model`.
+function hasHelpToken(output: string, token: string): boolean {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, "i").test(output);
+}
+
+// Cursor's dated build id. Help text alone can be imitated: Cursor's own
+// updater links Grok Build in as `agent`/`cursor-agent`.
+function isCursorVersion(output: string): boolean {
+  return /^\d{4}\.\d{2}\.\d{2}-[0-9a-f]+$/.test(output.trim());
+}
+
 function isCursorHelp(output: string): boolean {
   const lines = output.split(/\r?\n/);
   const usageMatch = lines
@@ -64,20 +76,25 @@ export async function resolveAgentExecutable(
   deps: ExecutableProbeDeps = defaultDeps,
 ): Promise<string | null> {
   const candidates = [definition.detect.executable, ...(definition.detect.aliases ?? [])];
-  const requiredTokens = definition.detect.requiredHelpTokens?.map((token) => token.toLowerCase());
+  const requiredTokens = definition.detect.requiredHelpTokens;
   const probeArgs = requiredTokens ? ["--help"] : ["--version"];
+  const isCursor = definition.id === "cursor";
 
   for (const candidate of candidates) {
     try {
-      const result = await deps.exec(candidate, probeArgs, { timeout: PROBE_TIMEOUT_MS });
+      // Concurrent: each real Cursor probe costs a Node startup (~0.7s).
+      const [result, version] = await Promise.all([
+        deps.exec(candidate, probeArgs, { timeout: PROBE_TIMEOUT_MS }),
+        isCursor ? deps.exec(candidate, ["--version"], { timeout: PROBE_TIMEOUT_MS }) : undefined,
+      ]);
       if (!requiredTokens) {
         return candidate;
       }
       const output = `${result.stdout}\n${result.stderr}`;
-      const normalizedOutput = output.toLowerCase();
       if (
-        requiredTokens.every((token) => normalizedOutput.includes(token)) &&
-        (definition.id !== "cursor" || isCursorHelp(output))
+        requiredTokens.every((token) => hasHelpToken(output, token)) &&
+        (!isCursor ||
+          (isCursorHelp(output) && version !== undefined && isCursorVersion(version.stdout || version.stderr)))
       ) {
         return candidate;
       }

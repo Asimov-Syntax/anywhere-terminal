@@ -14,6 +14,7 @@
 
 import * as crypto from "node:crypto";
 import type { SessionEnvironmentContributor } from "../agentHooks/AgentHookRuntime";
+import { isLiveCursorAgentRestore, resolveCursorExecutable } from "../cursor/restoredCursorAgent";
 import * as PtyManager from "../pty/PtyManager";
 import { PtySession } from "../pty/PtySession";
 import { queryProcessCwd } from "../pty/processCwd";
@@ -185,6 +186,13 @@ export class SessionManager {
   /** Cross-restart snapshot pipeline (headless mirror, persist + hydrate). */
   private readonly snapshots: SnapshotPersistence;
 
+  /**
+   * The executable that verified as real Cursor for this window's restore;
+   * `null` when none did, `undefined` when unverified. See
+   * `verifyRestoredAgentIdentity`.
+   */
+  private restoredCursorExecutable: string | null | undefined;
+
   /** Persistence backend (workspaceState index + buffer files). May be null in tests. */
   private storage: SessionStorage | null;
 
@@ -346,6 +354,29 @@ export class SessionManager {
     this.snapshots.hydrateFromSnapshots(index);
   }
 
+  /**
+   * Re-validates Cursor before restore re-spawns a persisted `agent`/`cursor-agent`:
+   * Cursor's updater can repoint both names at Grok Build, which would then
+   * resume under the Cursor label. Probes only when such a pane is pending, so
+   * other restores pay nothing. Must settle before any provider consumes snapshots.
+   */
+  async verifyRestoredAgentIdentity(
+    resolveCursor: () => Promise<string | null> = resolveCursorExecutable,
+  ): Promise<void> {
+    if (!Object.values(this.snapshots.getSnapshotIndexEntries()).some(isLiveCursorAgentRestore)) {
+      return;
+    }
+    try {
+      this.restoredCursorExecutable = await resolveCursor();
+    } catch (err) {
+      console.error("[AnyWhere Terminal] Cursor identity check failed:", err);
+      this.restoredCursorExecutable = null;
+    }
+    if (this.restoredCursorExecutable === null) {
+      console.warn("[AnyWhere Terminal] No real Cursor CLI answered; restoring Cursor panes as shells.");
+    }
+  }
+
   /** Hydrate the live editor-panels registry from workspaceState (post-restart). */
   hydrateLivePanels(record?: LiveEditorPanelsRecord): void {
     if (!this.snapshots.isRestoreEnabled()) {
@@ -451,10 +482,16 @@ export class SessionManager {
   ): string {
     const restoreFrom = options?.restoreFrom;
     const restoringExited = restoreFrom?.metadata.shellExited === true;
+    const restoringCursor = restoreFrom !== undefined && isLiveCursorAgentRestore(restoreFrom.metadata);
+    // Unverified counts as impostor: the normal shell is a safe restore, a
+    // Grok Build resume under the Cursor label is not.
+    const verifiedCursor = restoringCursor ? this.restoredCursorExecutable || undefined : undefined;
+    const droppedRestoredAgent = restoringCursor && verifiedCursor === undefined;
     // Vault agent session? Drives the shell-fallback-on-exit arming below. On
     // restore the flag is re-derived from the persisted snapshot (the option is
     // absent there).
-    const isAgentLaunch = options?.isAgentLaunch ?? restoreFrom?.metadata.isAgentLaunch ?? false;
+    const isAgentLaunch =
+      options?.isAgentLaunch ?? (droppedRestoredAgent ? false : restoreFrom?.metadata.isAgentLaunch) ?? false;
     const isSplitPane = options?.isSplitPane ?? restoreFrom?.metadata.isSplitPane ?? false;
     // Preserve the persisted sessionId during restore so the webview's
     // split-layout (`vscode.setState`) keeps referencing the same tabs.
@@ -464,7 +501,7 @@ export class SessionManager {
 
     // Resolve shell/args/cwd. For restore: prefer the persisted values; for a
     // fresh session: caller-provided or auto-detected.
-    const restoredShell = restoreFrom?.metadata.shell?.trim();
+    const restoredShell = droppedRestoredAgent ? undefined : (verifiedCursor ?? restoreFrom?.metadata.shell?.trim());
     const optShell = restoredShell || options?.shell;
     const optArgs = restoredShell ? restoreFrom?.metadata.shellArgs : options?.shellArgs;
     let resolvedShell: string;
