@@ -51,6 +51,32 @@ async function writeTranscript(
   return filePath;
 }
 
+function summaryRow(conversationId: string, lastModified = "2026-12-01 10:00:00+00:00"): Record<string, unknown> {
+  return {
+    conversation_id: conversationId,
+    title: conversationId,
+    preview: "",
+    last_modified_time: lastModified,
+    workspace_uris: "[]",
+    status: "CASCADE_RUN_STATUS_IDLE",
+    agent_name: "",
+    parent_conversation_id: "",
+    nesting_depth: 0,
+  };
+}
+
+async function makeStores(): Promise<{ cliDir: string; ideDir: string; conversationsDir: string }> {
+  const root = await makeTempDir();
+  const cliDir = path.join(root, "antigravity-cli");
+  const ideDir = path.join(root, "antigravity");
+  const conversationsDir = path.join(cliDir, "conversations");
+  await fs.mkdir(conversationsDir, { recursive: true });
+  await fs.mkdir(ideDir, { recursive: true });
+  return { cliDir, ideDir, conversationsDir };
+}
+
+const cannotChmodDeny = process.platform === "win32" || process.getuid?.() === 0;
+
 describe("parseAntigravityWorkspaceCwd", () => {
   it("decodes percent-encoded file:// URIs into filesystem paths", () => {
     const target = path.resolve(os.tmpdir(), "Data Science", "AnywhereTerminal");
@@ -75,6 +101,10 @@ describe("parseAntigravityTimestamp", () => {
   it("parses ISO-8601 transcript timestamps and bare UTC SQLite timestamps", () => {
     expect(parseAntigravityTimestamp("2026-12-03T09:15:20Z")).toBe(Date.parse("2026-12-03T09:15:20Z"));
     expect(parseAntigravityTimestamp("2026-12-03 09:15:20")).toBe(Date.parse("2026-12-03T09:15:20Z"));
+  });
+
+  it("treats Go's zero time as missing", () => {
+    expect(parseAntigravityTimestamp("0001-01-01 00:00:00+00:00")).toBeUndefined();
   });
 
   it("rejects impossible calendar dates", () => {
@@ -199,6 +229,183 @@ describe("readAntigravitySessions", () => {
     const cached = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn }, first.cache);
     expect(readSqliteFn).not.toHaveBeenCalled();
     expect(cached.entries).toEqual(first.entries);
+  });
+
+  it("lists only conversations the CLI saved itself as CLI; mirrored IDE rows stay IDE", async () => {
+    const root = await makeTempDir();
+    const cliDir = path.join(root, "antigravity-cli");
+    const ideDir = path.join(root, "antigravity");
+    await fs.mkdir(path.join(cliDir, "conversations"), { recursive: true });
+    await fs.mkdir(ideDir, { recursive: true });
+    const ownedFile = path.join(cliDir, "conversations", "owned-id.db");
+    await fs.writeFile(ownedFile, "stub");
+    const ownedMtime = new Date("2026-12-02T15:49:02Z");
+    await fs.utimes(ownedFile, ownedMtime, ownedMtime);
+
+    const row = (conversationId: string, lastModified: string): Record<string, unknown> => ({
+      conversation_id: conversationId,
+      title: conversationId,
+      preview: "",
+      last_modified_time: lastModified,
+      workspace_uris: "[]",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      agent_name: "",
+      parent_conversation_id: "",
+      nesting_depth: 0,
+    });
+    const zero = "0001-01-01 00:00:00+00:00";
+    const readSqliteFn = vi.fn(
+      async (dbPath: string, sql: string): Promise<SqliteResult> =>
+        dbPath.includes("antigravity-cli")
+          ? sql.includes("WHERE conversation_id =")
+            ? { status: "ok", rows: [row("mirrored-id", "2026-12-01 10:00:00+00:00")] }
+            : {
+                status: "ok",
+                rows: [
+                  row("owned-id", zero),
+                  row("mirrored-id", "2026-12-01 10:00:00+00:00"),
+                  row("ghost-id", zero),
+                ].filter((r) => !sql.includes(" IN (") || sql.includes(`'${r.conversation_id}'`)),
+              }
+          : { status: "ok", rows: [row("owned-id", zero), row("mirrored-id", "2026-12-01 10:00:00+00:00")] },
+    );
+
+    const res = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+    expect(res.unreadable).toBe(0);
+    expect(res.entries.map((e) => [e.id, e.source, e.canResume, e.modified])).toEqual([
+      ["antigravity:owned-id", "cli", true, ownedMtime.getTime()],
+      ["antigravity:ide:mirrored-id", "ide", false, Date.parse("2026-12-01T10:00:00Z")],
+    ]);
+    expect(await lookupAntigravityEntry("mirrored-id", { cliDir, ideDir, readSqliteFn })).toEqual({
+      status: "absent",
+    });
+  });
+
+  it.skipIf(cannotChmodDeny)("fails closed when conversations directory is unreadable", async () => {
+    const { cliDir, ideDir, conversationsDir } = await makeStores();
+    await fs.writeFile(path.join(conversationsDir, "owned-id.db"), "stub");
+    const readSqliteFn = vi.fn(
+      async (dbPath: string): Promise<SqliteResult> =>
+        dbPath.includes("antigravity-cli")
+          ? { status: "ok", rows: [summaryRow("owned-id"), summaryRow("mirrored-id")] }
+          : { status: "ok", rows: [summaryRow("mirrored-id")] },
+    );
+    await fs.chmod(conversationsDir, 0o000);
+    try {
+      const res = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+      expect(res.entries.map((e) => [e.id, e.source, e.canResume])).toEqual([
+        ["antigravity:ide:mirrored-id", "ide", false],
+      ]);
+      expect(res.unreadable).toBe(1);
+      expect(res.cache.kind === "store" && res.cache.sources).toEqual({});
+      expect(await lookupAntigravityEntry("mirrored-id", { cliDir, ideDir, readSqliteFn })).toEqual({
+        status: "unknown",
+      });
+    } finally {
+      await fs.chmod(conversationsDir, 0o755);
+    }
+  });
+
+  it.skipIf(cannotChmodDeny)(
+    "does not reuse a cached list once the conversations directory is unreadable",
+    async () => {
+      const { cliDir, ideDir, conversationsDir } = await makeStores();
+      await fs.writeFile(path.join(cliDir, "conversation_summaries.db"), "stub");
+      await fs.writeFile(path.join(conversationsDir, "owned-id.db"), "stub");
+      const readSqliteFn = vi.fn(
+        async (dbPath: string): Promise<SqliteResult> =>
+          dbPath.includes("antigravity-cli")
+            ? { status: "ok", rows: [summaryRow("owned-id")] }
+            : { status: "no-db", rows: [] },
+      );
+      const first = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+      expect(first.entries.map((e) => e.id)).toEqual(["antigravity:owned-id"]);
+
+      await fs.chmod(conversationsDir, 0o000);
+      try {
+        const second = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn }, first.cache);
+        expect(second.entries).toEqual([]);
+        expect(second.unreadable).toBe(1);
+      } finally {
+        await fs.chmod(conversationsDir, 0o755);
+      }
+    },
+  );
+
+  it("keeps unstamped rows when trimming batched CLI rows to the list limit", async () => {
+    const { cliDir, ideDir, conversationsDir } = await makeStores();
+    const ids = Array.from({ length: 600 }, (_, i) => `owned-${i}`);
+    await Promise.all(ids.map((id) => fs.writeFile(path.join(conversationsDir, `${id}.db`), "")));
+    const zeroFile = path.join(conversationsDir, "owned-0.db");
+    await fs.utimes(zeroFile, new Date("2026-12-03T00:00:00Z"), new Date("2026-12-03T00:00:00Z"));
+    const readSqliteFn = vi.fn(async (dbPath: string, sql: string): Promise<SqliteResult> => {
+      if (!dbPath.includes("antigravity-cli")) {
+        return { status: "no-db", rows: [] };
+      }
+      const inBatch = ids.filter((id) => sql.includes(`'${id}'`));
+      return {
+        status: "ok",
+        rows: inBatch.map((id, i) =>
+          summaryRow(
+            id,
+            id === "owned-0"
+              ? "0001-01-01 00:00:00+00:00"
+              : `2026-11-01 00:${String(i % 60).padStart(2, "0")}:00+00:00`,
+          ),
+        ),
+      };
+    });
+
+    const res = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+    expect(res.entries).toHaveLength(500);
+    expect(res.entries[0]).toMatchObject({ id: "antigravity:owned-0", modified: Date.parse("2026-12-03T00:00:00Z") });
+  });
+
+  it("re-reads the stores when a CLI conversation file appears without a summary DB change", async () => {
+    const { cliDir, ideDir, conversationsDir } = await makeStores();
+    await fs.writeFile(path.join(cliDir, "conversation_summaries.db"), "stub");
+    await fs.writeFile(path.join(conversationsDir, "a.db"), "stub");
+    await fs.utimes(conversationsDir, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z"));
+    const readSqliteFn = vi.fn(async (_dbPath: string): Promise<SqliteResult> => ({ status: "ok", rows: [] }));
+
+    const first = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+    readSqliteFn.mockClear();
+    await readAntigravitySessions({ cliDir, ideDir, readSqliteFn }, first.cache);
+    expect(readSqliteFn).not.toHaveBeenCalled();
+
+    await fs.writeFile(path.join(conversationsDir, "b.db"), "stub");
+    await fs.utimes(conversationsDir, new Date("2026-12-02T00:00:00Z"), new Date("2026-12-02T00:00:00Z"));
+    await readAntigravitySessions({ cliDir, ideDir, readSqliteFn }, first.cache);
+    expect(readSqliteFn).toHaveBeenCalled();
+  });
+
+  it("queries owned CLI ids in bounded batches", async () => {
+    const { cliDir, ideDir, conversationsDir } = await makeStores();
+    const ids = Array.from({ length: 401 }, (_, i) => `owned-${i}`);
+    await Promise.all(ids.map((id) => fs.writeFile(path.join(conversationsDir, `${id}.db`), "")));
+    const cliSql: string[] = [];
+    const readSqliteFn = vi.fn(async (dbPath: string, sql: string): Promise<SqliteResult> => {
+      if (dbPath.includes("antigravity-cli")) {
+        cliSql.push(sql);
+      }
+      return { status: "ok", rows: [] };
+    });
+
+    await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+    const batchSizes = cliSql.map((sql) => (sql.match(/'owned-\d+'/g) ?? []).length).sort((a, b) => b - a);
+    expect(batchSizes).toEqual([400, 1]);
+  });
+
+  it("does not query the CLI store when the CLI has saved no conversations", async () => {
+    const root = await makeTempDir();
+    const cliDir = path.join(root, "antigravity-cli");
+    const ideDir = path.join(root, "antigravity");
+    await fs.mkdir(path.join(cliDir, "conversations"), { recursive: true });
+    const readSqliteFn = vi.fn(async (_dbPath: string): Promise<SqliteResult> => ({ status: "ok", rows: [] }));
+
+    const res = await readAntigravitySessions({ cliDir, ideDir, readSqliteFn });
+    expect(res.entries).toEqual([]);
+    expect(readSqliteFn.mock.calls.map(([dbPath]) => dbPath)).toEqual([path.join(ideDir, "conversation_summaries.db")]);
   });
 
   it("reports unreadable and skips caching stamps when a SQLite query errors", async () => {
@@ -379,6 +586,57 @@ describe("classifyAntigravityRecords & readAntigravityDetail", () => {
       agent: "research",
       status: "completed",
     });
+  });
+
+  it("does not link a subagent call to a child when several children could be it", () => {
+    const call = (role: string) => ({
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-12-03T09:15:25Z",
+      tool_calls: [{ name: "invoke_subagent", args: { TypeName: "research", Role: role } }],
+    });
+    const child = (id: string) => ({
+      entryId: `antigravity:${id}`,
+      conversationId: id,
+      title: id,
+      agent: "research",
+      timestamp: 100,
+    });
+    const parts = classifyAntigravityRecords([call("first"), call("second")], {
+      childStubs: [child("child-b"), child("child-a")],
+    });
+
+    expect(parts.timeline.map((item) => [item.kind, "entryId" in item ? item.entryId : undefined])).toEqual([
+      ["subagent", undefined],
+      ["subagent", undefined],
+      ["subagentSession", "antigravity:child-b"],
+      ["subagentSession", "antigravity:child-a"],
+    ]);
+  });
+
+  it("does not link a sole child when several calls of its type could own it, nor from a truncated transcript", () => {
+    const call = (role: string) => ({
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-12-03T09:15:25Z",
+      tool_calls: [{ name: "invoke_subagent", args: { TypeName: "research", Role: role } }],
+    });
+    const childStubs = [
+      { entryId: "antigravity:child-a", conversationId: "child-a", title: "a", agent: "research", timestamp: 100 },
+    ];
+    const kinds = (parts: ReturnType<typeof classifyAntigravityRecords>) =>
+      parts.timeline.map((item) => [item.kind, "entryId" in item ? item.entryId : undefined]);
+
+    expect(kinds(classifyAntigravityRecords([call("first"), call("second")], { childStubs }))).toEqual([
+      ["subagent", undefined],
+      ["subagent", undefined],
+      ["subagentSession", "antigravity:child-a"],
+    ]);
+    expect(kinds(classifyAntigravityRecords([call("only")], { childStubs, recordsTruncated: true }))).toEqual([
+      ["subagent", undefined],
+      ["subagentSession", "antigravity:child-a"],
+    ]);
+    expect(kinds(classifyAntigravityRecords([call("only")], { childStubs }))).toEqual([
+      ["subagentSession", "antigravity:child-a"],
+    ]);
   });
 
   it("falls back to metadata-only detail when an indexed session has no local transcript file", async () => {

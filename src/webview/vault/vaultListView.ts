@@ -50,10 +50,6 @@ export function entrySourceInfo(entry: VaultSessionEntry): { badge: string; full
   return undefined;
 }
 
-export function cursorSourceLabel(entry: VaultSessionEntry): string | undefined {
-  return entry.agent === "cursor" ? entrySourceInfo(entry)?.badge : undefined;
-}
-
 /**
  * Single-line CSS-grid row: badge | title | cwd-chip | time, with an icon-only
  * Resume is revealed on hover/focus.

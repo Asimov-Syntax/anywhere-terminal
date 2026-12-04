@@ -10,6 +10,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { provesAbsence } from "../../utils/fsPresence";
 import { asRecord } from "../../utils/record";
 import { isResolvedPathInside } from "../../utils/resolvedPathBoundary";
 import type { ReaderListCache, ReaderResultWithState } from "../cacheTypes";
@@ -57,12 +58,18 @@ const TRANSCRIPT_MISSING_REASON =
 const SUMMARY_COLUMNS = `conversation_id, title, preview, last_modified_time, workspace_uris,
   status, agent_name, parent_conversation_id, nesting_depth`;
 
-const LIST_SUMMARIES_SQL = `SELECT ${SUMMARY_COLUMNS}
+/** `onlyIds` must already pass `isSafeAntigravityConversationId`: they are interpolated. */
+function listSummariesSql(onlyIds?: readonly string[]): string {
+  // Restricting in SQL, not after: the CLI store mirrors IDE rows, which would
+  // otherwise fill the LIMIT and push the CLI's own conversations out of it.
+  const idFilter = onlyIds ? `\n  AND conversation_id IN (${onlyIds.map((id) => `'${id}'`).join(", ")})` : "";
+  return `SELECT ${SUMMARY_COLUMNS}
 FROM conversation_summaries
 WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '')
-  AND COALESCE(nesting_depth, 0) = 0
+  AND COALESCE(nesting_depth, 0) = 0${idFilter}
 ORDER BY last_modified_time DESC
 LIMIT ${ROW_LIMIT}`;
+}
 
 export interface AntigravityReaderOptions {
   home?: string;
@@ -130,7 +137,7 @@ function strField(value: unknown): string | undefined {
  */
 export function parseAntigravityTimestamp(value: unknown): number | undefined {
   if (typeof value === "number") {
-    return parseStoredTimestamp(value);
+    return notBeforeEpoch(parseStoredTimestamp(value));
   }
   if (typeof value !== "string") {
     return undefined;
@@ -143,7 +150,12 @@ export function parseAntigravityTimestamp(value: unknown): number | undefined {
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(normalized)) {
     normalized = `${normalized}Z`;
   }
-  return parseStoredTimestamp(normalized);
+  return notBeforeEpoch(parseStoredTimestamp(normalized));
+}
+
+// Antigravity writes Go's zero time (`0001-01-01 00:00:00+00:00`) for rows it never stamped.
+function notBeforeEpoch(ms: number | undefined): number | undefined {
+  return ms !== undefined && ms >= 0 ? ms : undefined;
 }
 
 /**
@@ -306,6 +318,127 @@ export async function resolveAntigravitySessionWatchPaths(
   return targets;
 }
 
+/**
+ * The CLI summary DB also indexes the IDE's conversations, but `agy --resume` only
+ * knows the ones it saved itself under `conversations/<id>.db`.
+ *   - `legacy`: that directory provably does not exist, so ownership cannot be told
+ *     apart and every CLI row is kept (older store layout);
+ *   - `unknown`: it exists but could not be read — fail closed, never guess CLI.
+ */
+type CliOwnership = { kind: "known"; ids: Set<string> } | { kind: "legacy" } | { kind: "unknown" };
+
+function cliConversationsDir(cliDir: string): string {
+  return path.join(cliDir, "conversations");
+}
+
+async function readCliOwnership(cliDir: string): Promise<CliOwnership> {
+  try {
+    const names = await fs.readdir(cliConversationsDir(cliDir));
+    const ids = names.filter((name) => name.endsWith(".db")).map((name) => name.slice(0, -".db".length));
+    return { kind: "known", ids: new Set(ids.filter(isSafeAntigravityConversationId)) };
+  } catch (err) {
+    return provesAbsence(err) ? { kind: "legacy" } : { kind: "unknown" };
+  }
+}
+
+async function cliOwnershipReadable(cliDir: string): Promise<boolean> {
+  try {
+    await (await fs.opendir(cliConversationsDir(cliDir))).close();
+    return true;
+  } catch (err) {
+    return provesAbsence(err);
+  }
+}
+
+/** Point check for one id, without enumerating the whole directory. */
+async function cliOwnsConversation(
+  cliDir: string,
+  conversationId: string,
+): Promise<"owned" | "not-owned" | "legacy" | "unknown"> {
+  const dir = cliConversationsDir(cliDir);
+  try {
+    await fs.stat(path.join(dir, `${conversationId}.db`));
+    return "owned";
+  } catch (err) {
+    if (!provesAbsence(err)) {
+      return "unknown";
+    }
+  }
+  try {
+    await fs.stat(dir);
+    return "not-owned";
+  } catch (err) {
+    return provesAbsence(err) ? "legacy" : "unknown";
+  }
+}
+
+// Bounds the literal IN (...) list: SQL travels as an execFile argument, which has an OS size cap.
+const OWNED_ID_BATCH = 400;
+
+/**
+ * Each batch carries its own LIMIT, so several batches can return more rows than the
+ * list shows. Rows without a usable timestamp are kept: their recency is only known
+ * once `mapSummaryRow` reads the conversation file's mtime.
+ */
+function newestRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  if (rows.length <= ROW_LIMIT) {
+    return rows;
+  }
+  const stamped = rows
+    .map((row) => ({ row, ts: parseAntigravityTimestamp(row.last_modified_time) }))
+    .filter((item): item is { row: Record<string, unknown>; ts: number } => item.ts !== undefined)
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, ROW_LIMIT)
+    .map((item) => item.row);
+  const unstamped = rows.filter((row) => parseAntigravityTimestamp(row.last_modified_time) === undefined);
+  return [...stamped, ...unstamped];
+}
+
+async function queryOwnedCliSummaries(
+  dbPath: string,
+  ownership: CliOwnership,
+  readSqliteFn: typeof readSqlite,
+): Promise<StoreReadOutcome> {
+  if (ownership.kind === "unknown") {
+    return { ok: false, failed: true, rows: [] };
+  }
+  if (ownership.kind === "legacy") {
+    return querySummaryStore(dbPath, listSummariesSql(), readSqliteFn);
+  }
+  const ids = [...ownership.ids];
+  if (ids.length === 0) {
+    return { ok: true, failed: false, rows: [] };
+  }
+  const rows: Record<string, unknown>[] = [];
+  let ok = false;
+  // Sequential: each batch may spawn a sqlite3 process or clone a snapshot.
+  for (let i = 0; i < ids.length; i += OWNED_ID_BATCH) {
+    const outcome = await querySummaryStore(dbPath, listSummariesSql(ids.slice(i, i + OWNED_ID_BATCH)), readSqliteFn);
+    if (outcome.failed) {
+      return outcome;
+    }
+    ok ||= outcome.ok;
+    rows.push(...outcome.rows);
+  }
+  return { ok, failed: false, rows: newestRows(rows) };
+}
+
+// Fallback for unstamped rows; `agy conversations list` reports this same mtime. Not part of
+// the list cache stamp, so a rewrite of the file alone reorders the row only after the next
+// summary-DB change (display order only).
+async function conversationFileMtime(
+  storeDir: string,
+  source: "cli" | "ide",
+  conversationId: string,
+): Promise<number | undefined> {
+  const fileName = `${conversationId}.${source === "cli" ? "db" : "pb"}`;
+  try {
+    return (await fs.stat(path.join(storeDir, "conversations", fileName))).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
 async function mapSummaryRow(
   row: Record<string, unknown>,
   source: "cli" | "ide",
@@ -329,7 +462,10 @@ async function mapSummaryRow(
       sessionId,
       title: boundedPreview(cleanedTitle),
       cwd: parseAntigravityWorkspaceCwd(row.workspace_uris),
-      modified: parseAntigravityTimestamp(row.last_modified_time) ?? 0,
+      modified:
+        parseAntigravityTimestamp(row.last_modified_time) ??
+        (await conversationFileMtime(storeDir, source, conversationId)) ??
+        0,
       flags: {
         ...(agent ? { agent } : {}),
       },
@@ -368,8 +504,20 @@ export async function readAntigravitySessions(
 ): Promise<ReaderResultWithState> {
   const { cliDir, cliDbPath, ideDir, ideDbPath, readSqliteFn } = resolvePaths(options);
 
-  const sources = await stampStoreFiles([...storeFilePaths(cliDbPath), ...storeFilePaths(ideDbPath)]);
-  if (prev?.kind === "store" && Object.keys(sources).length > 0 && sameStamps(prev.sources, sources)) {
+  // The conversations dir mtime moves when a CLI conversation is added or removed,
+  // which changes ownership without necessarily touching either summary DB.
+  const sources = await stampStoreFiles([
+    ...storeFilePaths(cliDbPath),
+    ...storeFilePaths(ideDbPath),
+    cliConversationsDir(cliDir),
+  ]);
+  if (
+    prev?.kind === "store" &&
+    Object.keys(sources).length > 0 &&
+    sameStamps(prev.sources, sources) &&
+    // Losing read access changes no stamp; reusing the list would keep offering Resume.
+    (await cliOwnershipReadable(cliDir))
+  ) {
     const u = prev.unreadable ?? 0;
     return {
       entries: prev.entries,
@@ -379,48 +527,14 @@ export async function readAntigravitySessions(
   }
 
   const [cliOutcome, ideOutcome] = await Promise.all([
-    querySummaryStore(cliDbPath, LIST_SUMMARIES_SQL, readSqliteFn),
-    querySummaryStore(ideDbPath, LIST_SUMMARIES_SQL, readSqliteFn),
+    readCliOwnership(cliDir).then((ownership) => queryOwnedCliSummaries(cliDbPath, ownership, readSqliteFn)),
+    querySummaryStore(ideDbPath, listSummariesSql(), readSqliteFn),
   ]);
 
-  if (cliOutcome.failed || ideOutcome.failed) {
-    let unreadable = (cliOutcome.failed ? 1 : 0) + (ideOutcome.failed ? 1 : 0);
-    const partialEntries: VaultSessionEntry[] = [];
-    const seen = new Set<string>();
-    if (cliOutcome.ok) {
-      const mapped = await Promise.all(cliOutcome.rows.map((r) => mapSummaryRow(r, "cli", cliDir)));
-      for (const item of mapped) {
-        if (item) {
-          seen.add(item.conversationId);
-          partialEntries.push(item.entry);
-        } else {
-          unreadable++;
-        }
-      }
-    }
-    if (ideOutcome.ok) {
-      const mapped = await Promise.all(ideOutcome.rows.map((r) => mapSummaryRow(r, "ide", ideDir)));
-      for (const item of mapped) {
-        if (!item) {
-          unreadable++;
-        } else if (!seen.has(item.conversationId)) {
-          partialEntries.push(item.entry);
-        }
-      }
-    }
-    partialEntries.sort((a, b) => b.modified - a.modified);
-    const bounded = partialEntries.slice(0, ROW_LIMIT);
-    // Empty `sources` ensures the failed store is retried on the next refresh cycle.
-    return {
-      entries: bounded,
-      unreadable,
-      cache: { kind: "store", sources: {}, entries: bounded, unreadable },
-    };
-  }
-
+  const failed = cliOutcome.failed || ideOutcome.failed;
   const entries: VaultSessionEntry[] = [];
   const seenCliIds = new Set<string>();
-  let unreadable = 0;
+  let unreadable = (cliOutcome.failed ? 1 : 0) + (ideOutcome.failed ? 1 : 0);
 
   const cliMapped = await Promise.all(cliOutcome.rows.map((r) => mapSummaryRow(r, "cli", cliDir)));
   for (const item of cliMapped) {
@@ -443,7 +557,8 @@ export async function readAntigravitySessions(
 
   entries.sort((a, b) => b.modified - a.modified);
   const bounded = entries.slice(0, ROW_LIMIT);
-  const cacheSources = cliOutcome.ok || ideOutcome.ok ? sources : {};
+  // Empty `sources` ensures a failed store is retried on the next refresh cycle.
+  const cacheSources = !failed && (cliOutcome.ok || ideOutcome.ok) ? sources : {};
   return {
     entries: bounded,
     unreadable,
@@ -463,6 +578,15 @@ export async function lookupAntigravityEntry(
   const storeDir = parsed.source === "ide" ? ideDir : cliDir;
   const dbPath = parsed.source === "ide" ? ideDbPath : cliDbPath;
 
+  if (parsed.source === "cli") {
+    const owned = await cliOwnsConversation(cliDir, parsed.conversationId);
+    if (owned === "not-owned") {
+      return { status: "absent" };
+    }
+    if (owned === "unknown") {
+      return { status: "unknown" };
+    }
+  }
   const sql = `SELECT ${SUMMARY_COLUMNS} FROM conversation_summaries WHERE conversation_id = '${parsed.conversationId}' LIMIT 1`;
   const result = await readSqliteFn(dbPath, sql);
   if (result.status === "ok") {
@@ -604,11 +728,48 @@ function mapChildStatus(raw: unknown): "running" | "completed" | "failed" | unde
  * Pure classifier: decode retained Antigravity JSONL step records into bounded
  * `DetailParts` (messages, thinking, tool calls, questions, and correlated subagents).
  */
+function subagentTypeName(rawArgs: unknown): string {
+  return strField(normalizeToolArgs(rawArgs).TypeName) ?? "subagent";
+}
+
+/**
+ * No stable spawn id links an `invoke_subagent` call to its child row, so a type is
+ * linked only when the whole transcript has exactly one call and one child of it; any
+ * other pairing could open another invocation's transcript.
+ */
+function uniqueSubagentPairs(
+  records: Record<string, unknown>[],
+  children: AntigravityChildStub[],
+): Map<string, AntigravityChildStub> {
+  const calls = new Map<string, number>();
+  for (const rec of records) {
+    if (rec?.type !== "PLANNER_RESPONSE" || !Array.isArray(rec.tool_calls)) {
+      continue;
+    }
+    for (const rawCall of rec.tool_calls) {
+      const call = asRecord(rawCall);
+      if (call && strField(call.name) === "invoke_subagent") {
+        const type = subagentTypeName(call.args);
+        calls.set(type, (calls.get(type) ?? 0) + 1);
+      }
+    }
+  }
+  const pairs = new Map<string, AntigravityChildStub>();
+  for (const [type, count] of calls) {
+    const matching = children.filter((child) => child.agent === type);
+    if (count === 1 && matching.length === 1) {
+      pairs.set(type, matching[0]);
+    }
+  }
+  return pairs;
+}
+
 export function classifyAntigravityRecords(
   records: Record<string, unknown>[],
-  opts: { limit?: number; childStubs?: AntigravityChildStub[] } = {},
+  opts: { limit?: number; childStubs?: AntigravityChildStub[]; recordsTruncated?: boolean } = {},
 ): DetailParts {
   const unclaimedChildren = [...(opts.childStubs ?? [])];
+  const childForType = opts.recordsTruncated ? new Map() : uniqueSubagentPairs(records, unclaimedChildren);
   let firstPrompt: string | undefined;
   let latestMessage: VaultSessionDetail["latestMessage"];
   const activity: VaultActivityStep[] = [];
@@ -704,7 +865,7 @@ export function classifyAntigravityRecords(
 
       if (toolName === "invoke_subagent") {
         subagentCount++;
-        const agentType = strField(args.TypeName) ?? "subagent";
+        const agentType = subagentTypeName(call.args);
         const role = strField(args.Role);
         const prompt = strField(args.Prompt);
         const step: VaultActivityStep = {
@@ -715,8 +876,11 @@ export function classifyAntigravityRecords(
         };
         activity.push(step);
 
-        const matchIdx = unclaimedChildren.findIndex((c) => !c.agent || c.agent === agentType);
-        const matched = matchIdx >= 0 ? unclaimedChildren.splice(matchIdx, 1)[0] : unclaimedChildren.shift();
+        const matched = childForType.get(agentType);
+        if (matched) {
+          childForType.delete(agentType);
+          unclaimedChildren.splice(unclaimedChildren.indexOf(matched), 1);
+        }
         if (matched) {
           timeline.push({
             kind: "subagentSession",
@@ -889,6 +1053,7 @@ export async function readAntigravityDetail(
   const parts = classifyAntigravityRecords(records, {
     limit,
     childStubs: dbMeta?.children ?? [],
+    recordsTruncated: truncated,
   });
   const omitted = truncated || dbMeta?.childrenOmitted === true;
   return finalizeDetail(entryId, parts, sourceVerdict(omitted));

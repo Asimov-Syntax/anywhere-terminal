@@ -7,6 +7,7 @@
 // the argv from LaunchBuilder). It does NOT spawn — the provider owns the
 // createSession call + the `tabCreated` post so the terminal becomes visible (D5).
 
+import { isAntigravityCliResumableEntry } from "./antigravityCapabilities";
 import { isCursorCliResumableEntry } from "./cursorCapabilities";
 import {
   build,
@@ -140,7 +141,7 @@ export class VaultLauncher {
     if (
       entry.canResume === false ||
       (entry.agent === "cursor" && !isCursorCliResumableEntry(entry)) ||
-      (entry.agent === "antigravity" && (entry.source === "ide" || entry.sessionId.startsWith("ide:")))
+      (entry.agent === "antigravity" && !isAntigravityCliResumableEntry(entry))
     ) {
       throw new VaultLaunchError(`Resume is not supported for ${entryId}`, "resume-unsupported");
     }

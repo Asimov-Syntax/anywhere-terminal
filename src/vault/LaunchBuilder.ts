@@ -10,6 +10,7 @@
 import { resolveAgentExecutable } from "../cursor/CursorExecutableResolver";
 import { posixShellQuote } from "../utils/posixShellQuote";
 import { readsAsFlag } from "../utils/readsAsFlag";
+import { isAntigravityCliResumableEntry } from "./antigravityCapabilities";
 import { applyContextTag, readClaudeContextTag } from "./claudeContextTag";
 import { isCursorCliResumableEntry } from "./cursorCapabilities";
 import { getAgentDefinition } from "./registry";
@@ -97,16 +98,6 @@ function expandArgs(
     args.push(part.valueTemplate ? part.valueTemplate.replace(/\{\{value\}\}/g, tagged) : tagged);
   }
   return args;
-}
-
-function isAntigravityCliResumableEntry(entry: VaultSessionEntry): boolean {
-  return (
-    entry.agent === "antigravity" &&
-    entry.source !== "ide" &&
-    entry.canResume !== false &&
-    !entry.sessionId.startsWith("ide:") &&
-    entry.id === `antigravity:${entry.sessionId}`
-  );
 }
 
 function assertLaunchCapability(entry: VaultSessionEntry, mode: LaunchMode): void {
