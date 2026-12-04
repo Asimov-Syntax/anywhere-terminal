@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Design sync complete _(`[-]` + reason when no shared design changed)_
@@ -38,3 +38,5 @@ Real-dependency: task 1_2 — real installed opencode 1.19.6 through the real `-
 Follow-up: report-opencode-v2-identity — dual-export plugin (default {id, server, setup}) + per-pane TUI copy (orca status-plugin-factory-source.ts:256-260, status-plugin-tui-source.ts), delivered without OPENCODE_CONFIG_DIR; it also fixes the residual where a shell started on V1 keeps OPENCODE_CONFIG_DIR after an in-terminal upgrade.
 Knowledge candidate: OpenCode 2 reads OPENCODE_CONFIG_DIR as a replacement for ~/.config/opencode, not an addition | Surprise: V1 (1.18) treated it as one more dir and our design relied on it | Evidence: opencode:packages/util/src/global.ts#layer | Consumer: plan | Action: never set OPENCODE_CONFIG_DIR for a V2 OpenCode; use a per-pane delivery instead.
 Planned at: 16ceff24
+Verify gate (2026-12-04, ecb51496): check-types exit 0; `pnpm exec biome check src` exit 0 (7 warnings, none in changed files); `pnpm run test:unit` exit 0 — 358 files passed, 1 skipped (generation.installed.test.ts, opt-in), 8393 tests passed; real dependency `OPENCODE_REAL_PROBE=1 … generation.installed.test.ts` exit 0 against opencode 1.19.6.
+Witnesses: none — no obligation ledger in design.md, and no DESIGN.md cross-cutting invariant rows are touched.
