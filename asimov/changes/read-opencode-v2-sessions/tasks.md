@@ -32,13 +32,13 @@
     - Verify: command OPENCODE_REAL_DB=1 pnpm exec vitest run src/vault/readers/opencodeReader.installed.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.installed.test.ts` is skipped unless `OPENCODE_REAL_DB=1`.
 
-- [ ] 1_5 Resolve a 2.x session by id
+- [x] 1_5 Resolve a 2.x session by id — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2lookup.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers exit 0
   - **Deps**: 1_3
   - **Refs**: design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer
   - **Acceptance**:
     - Outcome: Point lookup by id returns the entry from its serving store.
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2lookup.test.ts
-  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2lookup.test.ts`.
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2lookup.test.ts`, `src/vault/readers/opencodeReader.test.ts` (lookup now probes the store tables first).
 
 ## 2. Detail
 

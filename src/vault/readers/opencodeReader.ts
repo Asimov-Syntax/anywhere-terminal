@@ -42,7 +42,13 @@ import {
   truncate,
   truncateRich,
 } from "./detail";
-import { STORE_TABLES_SQL, storeTablesOf, V2_SESSION_SELECT, v2ModelAndAgent } from "./opencodeV2";
+import {
+  type OpenCodeStoreTables,
+  STORE_TABLES_SQL,
+  storeTablesOf,
+  V2_SESSION_SELECT,
+  v2ModelAndAgent,
+} from "./opencodeV2";
 import { MAX_RECORD_BYTES, type RecordLineResult } from "./recordLine";
 import { parseEpochMilliseconds } from "./timestamp";
 
@@ -84,29 +90,46 @@ WHERE (s.parent_id IS NULL OR s.parent_id = '') AND s.time_archived IS NULL
 ORDER BY s.time_updated DESC
 LIMIT ${ROW_LIMIT}`;
 
+/** The 1.x columns in the shape the 2.x SELECT shares (`store`, `agent`, `model`). */
+const V1_STORE_SELECT = `SELECT 'v1' AS store, s.id, s.title, s.directory, s.time_updated, NULL AS agent, NULL AS model,
+  ${V1_SESSION_SUBQUERIES}
+FROM session s`;
+
+// One entry per id (design.md D1): the 2.x copy unless the 1.x copy is strictly
+// newer. Each side excludes what the other serves, so a merge is disjoint. The
+// exclusions ignore archiving, so an archived copy never lets its stale twin back.
+const V1_SUPERSEDED = "EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = s.id AND w.time_updated >= s.time_updated)";
+const V2_SUPERSEDED = "EXISTS (SELECT 1 FROM session o WHERE o.id = v.id AND o.time_updated > v.time_updated)";
+
+function servedV2(where: string, tables: OpenCodeStoreTables): string {
+  return `${V2_SESSION_SELECT}
+WHERE (${where})${tables.v1 ? `\n  AND NOT ${V2_SUPERSEDED}` : ""}`;
+}
+
+function servedV1(where: string): string {
+  return `${V1_STORE_SELECT}
+WHERE (${where})
+  AND NOT ${V1_SUPERSEDED}`;
+}
+
 /**
  * The list once `session_v2` exists: each store's roots, newest first, each
  * capped before the merge so neither branch maps more than one list's worth.
  */
-function openCodeListSql(tables: { v1: boolean }): string {
-  // One entry per id (design.md D1): the 2.x copy unless the 1.x copy is strictly
-  // newer. Each branch excludes what the other serves, so the merge is disjoint.
-  // The exclusions ignore archiving, so an archived 2.x copy never lets its stale
-  // 1.x copy back into the list.
-  const v2Served = tables.v1
-    ? "\n  AND NOT EXISTS (SELECT 1 FROM session o WHERE o.id = v.id AND o.time_updated > v.time_updated)"
-    : "";
-  const v2 = `SELECT * FROM (${V2_SESSION_SELECT}
-WHERE (v.parent_id IS NULL OR v.parent_id = '') AND v.time_archived IS NULL${v2Served}
+function openCodeListSql(tables: OpenCodeStoreTables): string {
+  const v2 = `SELECT * FROM (${servedV2("(v.parent_id IS NULL OR v.parent_id = '') AND v.time_archived IS NULL", tables)}
 ORDER BY v.time_updated DESC LIMIT ${ROW_LIMIT})`;
-  const v1 = `SELECT * FROM (SELECT 'v1' AS store, s.id, s.title, s.directory, s.time_updated, NULL AS agent, NULL AS model,
-  ${V1_SESSION_SUBQUERIES}
-FROM session s
-WHERE (s.parent_id IS NULL OR s.parent_id = '') AND s.time_archived IS NULL
-  AND NOT EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = s.id AND w.time_updated >= s.time_updated)
+  const v1 = `SELECT * FROM (${servedV1("(s.parent_id IS NULL OR s.parent_id = '') AND s.time_archived IS NULL")}
 ORDER BY s.time_updated DESC LIMIT ${ROW_LIMIT})`;
   return `SELECT * FROM (${tables.v1 ? `${v2}\nUNION ALL\n${v1}` : v2})
 ORDER BY time_updated DESC LIMIT ${ROW_LIMIT}`;
+}
+
+/** One id from whichever store serves it; no root or archive filter, so any session resumes. */
+function openCodeLookupSql(sessionId: string, tables: OpenCodeStoreTables): string {
+  const v2 = servedV2(`v.id = '${sessionId}'`, tables);
+  return `SELECT * FROM (${tables.v1 ? `${v2}\nUNION ALL\n${servedV1(`s.id = '${sessionId}'`)}` : v2})
+LIMIT 1`;
 }
 
 export interface OpenCodeReaderOptions {
@@ -335,8 +358,20 @@ export async function lookupOpenCodeEntry(
     return { status: "absent" };
   }
   const { dbPath, readSqliteFn } = resolveOpencodePaths(options);
+  const probe = await readSqliteFn(dbPath, STORE_TABLES_SQL);
+  const tables = probe.status === "ok" ? storeTablesOf(probe.rows) : undefined;
+  if (tables && !tables.v1 && !tables.v2) {
+    return { status: "absent" }; // a store with no session table holds no session
+  }
   // `sessionId` is validated to `[A-Za-z0-9_-]+` above, so embedding it is safe.
-  const result = await readSqliteFn(dbPath, `${OPENCODE_SESSION_SELECT} WHERE s.id = '${sessionId}' LIMIT 1`);
+  const result = !tables
+    ? probe
+    : await readSqliteFn(
+        dbPath,
+        tables.v2
+          ? openCodeLookupSql(sessionId, tables)
+          : `${OPENCODE_SESSION_SELECT} WHERE s.id = '${sessionId}' LIMIT 1`,
+      );
   if (result.status === "ok") {
     if (result.rows.length === 0) {
       return { status: "absent" }; // the query ran and the store has no such row

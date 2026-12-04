@@ -147,7 +147,8 @@ describe("lookupOpenCodeEntry: single-entry resolve", () => {
   it("resolves one session by id (point lookup, no parent_id list filter)", async () => {
     const fn = stubSqlite({ status: "ok", rows: [ROWS[0]] });
     const entry = await openCodeEntry("s1", { dataDir: "/x/oc", readSqliteFn: fn });
-    const [dbPath, sql] = fn.mock.calls[0];
+    expect(fn.mock.calls[0][1]).toContain("sqlite_master");
+    const [dbPath, sql] = fn.mock.calls[1];
     expect(dbPath).toBe("/x/oc/opencode.db");
     expect(sql).toContain("WHERE s.id = 's1'");
     expect(sql).not.toContain("parent_id"); // children are resumable too
