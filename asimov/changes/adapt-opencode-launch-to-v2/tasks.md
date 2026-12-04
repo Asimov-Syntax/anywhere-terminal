@@ -8,7 +8,7 @@
     - Verify: command pnpm exec vitest run src/opencode/generation.test.ts
   - **Plan**: `src/opencode/` holds the probe and its unit tests.
 
-- [ ] 1_2 Classify the OpenCode actually installed on this machine
+- [x] 1_2 Classify the OpenCode actually installed on this machine — verified: OPENCODE_REAL_PROBE=1 pnpm exec vitest run src/opencode/generation.installed.test.ts && pnpm exec biome check src/opencode exit 0
   - **Deps**: 1_1
   - **Refs**: design.md#d1-one-cached-opencode-generation-probe
   - **Acceptance**:
