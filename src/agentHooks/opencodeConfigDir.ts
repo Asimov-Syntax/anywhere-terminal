@@ -31,6 +31,7 @@ export interface OpenCodeConfigDirOptions {
   storagePath: string;
   env?: NodeJS.ProcessEnv;
   fs?: Partial<FileSystem>;
+  generation?: Pick<OpenCodeGenerationProbe, "probe">;
 }
 
 /**
@@ -46,6 +47,9 @@ export async function installOpenCodePlugin(options: OpenCodeConfigDirOptions): 
   if (typeof env[OPENCODE_CONFIG_DIR_ENV] === "string" && env[OPENCODE_CONFIG_DIR_ENV].trim() !== "") {
     return {};
   }
+  // Warmed, never awaited: activation must not wait on `opencode --version`.
+  // Until it settles, terminals get the 1.x contribution (adapt-opencode-launch-to-v2 D3).
+  void (options.generation ?? openCodeGeneration).probe();
   const fs: FileSystem = {
     mkdir: options.fs?.mkdir ?? mkdir,
     readFile: options.fs?.readFile ?? readFile,

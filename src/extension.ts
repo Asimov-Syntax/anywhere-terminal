@@ -22,7 +22,6 @@ import { ReportedSessions } from "./agentHooks/reportedSessions";
 import { CLOSE_COMMAND_IDS, createCloseCommands } from "./commands/closeCommands";
 import { exportBuffer, exportCommand, exportLastCommand, NO_FOCUS_TOAST } from "./commands/exportCommands";
 import { CursorHookInstaller } from "./cursor/CursorHookInstaller";
-import { openCodeGeneration } from "./opencode/generation";
 import { ClipboardImageOperationQueue } from "./providers/ClipboardImageOperationQueue";
 import { createWatcherPool } from "./providers/fsWatcherPool";
 import { createGitDecorationProvider } from "./providers/gitDecorationProvider";
@@ -527,8 +526,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let opencodeEnvironment: Record<string, string> = {};
   const opencodeInstaller = {
     install: async () => {
-      // A fresh verdict before the first terminals read it (adapt-opencode-launch-to-v2 D3).
-      await openCodeGeneration.probe();
       opencodeEnvironment = await installOpenCodePlugin({ storagePath: context.globalStorageUri.fsPath });
       return { installed: true };
     },

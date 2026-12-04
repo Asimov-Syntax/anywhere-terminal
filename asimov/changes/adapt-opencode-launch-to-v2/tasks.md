@@ -62,7 +62,7 @@
     - Verify: command pnpm exec vitest run src/opencode/generation.test.ts
   - **Plan**: `src/opencode/generation.ts`, `src/opencode/generation.test.ts` (round-1 F001).
 
-- [ ] 4_2 Warm the probe without delaying activation
+- [x] 4_2 Warm the probe without delaying activation — verified: pnpm exec vitest run src/agentHooks/opencodeConfigDir.warm.test.ts && pnpm run check-types && pnpm exec biome check src/agentHooks src/extension.ts src/opencode exit 0
   - **Deps**: 4_1
   - **Refs**: design.md#d3-the-hook-environment-omits-the-config-directory-on-v2
   - **Acceptance**:
