@@ -47,6 +47,34 @@ describe("readOpenCodeDetail bounds a long 2.x session", () => {
     expect(detail?.timeline.some((item) => item.kind === "gap")).toBe(true);
   });
 
+  it("orders part windows by message seq, not by forked message ids (review F007)", async () => {
+    s = await createOpenCodeStore({ v2: true });
+    s.v2Session({ id: "ses_f", title: "forked", timeUpdated: 1 });
+    s.exec("BEGIN");
+    // A fork names messages `<id>_<seq>` unpadded, so _10 and _11 sort before _2.
+    for (let seq = 1; seq <= 11; seq++) {
+      const id = `msg_fork_${seq}`;
+      s.v2Message({ id, sessionId: "ses_f", type: "assistant", seq, data: { agent: "build", content: [] } });
+      for (let ordinal = 0; ordinal < 500; ordinal++) {
+        const text = ordinal === 499 ? `reply ${seq}` : "";
+        s.v2Part({
+          messageId: id,
+          sessionId: "ses_f",
+          ordinal,
+          type: "text",
+          timeCreated: seq,
+          data: { type: "text", text },
+        });
+      }
+    }
+    s.exec("COMMIT");
+
+    const detail = await readOpenCodeDetail("ses_f", { dataDir: s.dataDir });
+
+    expect(detail?.latestMessage).toMatchObject({ role: "assistant", text: "reply 11" });
+    expect(detail?.partial).toBe(true);
+  });
+
   it("does not count non-turn markers against the windows", async () => {
     s = await createOpenCodeStore({ v2: true });
     s.v2Session({ id: "ses_full", title: "full", timeUpdated: 1 });

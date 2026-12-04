@@ -590,6 +590,12 @@ async function readSqliteViaSnapshot(
 
 export type SqliteWriteStatus = "ok" | "no-sqlite3" | "no-db" | "not-found" | "write-error";
 export type SqliteWriteParam = string | number;
+/**
+ * A static statement, or one chosen from the LIVE schema's table names inside the
+ * same write transaction (undefined → no write, `not-found`), so the choice and
+ * the write cannot see two versions of the database.
+ */
+export type SqliteWriteStatement = string | ((tables: ReadonlySet<string>) => string | undefined);
 
 export interface SqliteWriteResult {
   status: SqliteWriteStatus;
@@ -605,7 +611,7 @@ export interface SqliteWriteDeps {
   /** Whether `node:sqlite` is usable; defaults to the memoized real probe. */
   hasNodeSqlite?(): Promise<boolean>;
   /** Run the parameterized UPDATE against the LIVE db; defaults to the real engine. */
-  runNodeWrite?(dbPath: string, sql: string, params: SqliteWriteParam[]): Promise<SqliteWriteResult>;
+  runNodeWrite?(dbPath: string, sql: SqliteWriteStatement, params: SqliteWriteParam[]): Promise<SqliteWriteResult>;
 }
 
 const defaultWriteDeps: SqliteWriteDeps = { exists: defaultDeps.exists };
@@ -626,7 +632,7 @@ const WRITE_BUSY_TIMEOUT_MS = 2000;
  */
 async function defaultRunNodeWrite(
   dbPath: string,
-  sql: string,
+  sql: SqliteWriteStatement,
   params: SqliteWriteParam[],
 ): Promise<SqliteWriteResult> {
   try {
@@ -634,9 +640,29 @@ async function defaultRunNodeWrite(
     const db = new DatabaseSync(dbPath); // read-write (default open mode)
     try {
       db.exec(`PRAGMA busy_timeout = ${WRITE_BUSY_TIMEOUT_MS}`);
-      const info = db.prepare(sql).run(...params);
-      const changes = Number(info.changes);
-      return { status: changes > 0 ? "ok" : "not-found", changes };
+      if (typeof sql === "string") {
+        const info = db.prepare(sql).run(...params);
+        const changes = Number(info.changes);
+        return { status: changes > 0 ? "ok" : "not-found", changes };
+      }
+      // IMMEDIATE takes the write lock before the schema is read, so no other
+      // writer can change it between the choice and the UPDATE.
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const tables = new Set(
+          db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .all()
+            .map((r) => String(r.name)),
+        );
+        const chosen = sql(tables);
+        const changes = chosen ? Number(db.prepare(chosen).run(...params).changes) : 0;
+        db.exec("COMMIT");
+        return { status: changes > 0 ? "ok" : "not-found", changes };
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
     } finally {
       db.close();
     }
@@ -658,7 +684,7 @@ async function defaultRunNodeWrite(
  */
 export async function writeSqlite(
   dbPath: string,
-  sql: string,
+  sql: SqliteWriteStatement,
   params: SqliteWriteParam[],
   deps: SqliteWriteDeps = defaultWriteDeps,
 ): Promise<SqliteWriteResult> {

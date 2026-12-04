@@ -87,4 +87,53 @@ describe("readOpenCodeDetail embeds 2.x children", () => {
     expect(detail?.stats.subagentCount).toBe(3);
     expect(detail?.partial).toBeFalsy();
   });
+
+  it("does not hand an unmatched call a same-agent child with another title (review F005)", async () => {
+    s = await createOpenCodeStore({ v2: true });
+    s.v2Session({ id: "ses_p", title: "parent", timeCreated: 1, timeUpdated: 100 });
+    s.v2Message({ id: "m1", sessionId: "ses_p", type: "user", seq: 1, timeCreated: 10, data: { text: "go" } });
+    s.v2Message({
+      id: "m2",
+      sessionId: "ses_p",
+      type: "assistant",
+      seq: 2,
+      timeCreated: 20,
+      data: { agent: "build", model: { id: "m", providerID: "p" }, content: [] },
+    });
+    delegate(s, 0, "explore", "No child");
+    s.v2Session({
+      id: "ses_other",
+      title: "Different child",
+      parentId: "ses_p",
+      agent: "explore",
+      timeCreated: 31,
+      timeUpdated: 40,
+    });
+
+    const detail = await readOpenCodeDetail("ses_p", { dataDir: s.dataDir });
+
+    expect(detail?.timeline.filter((i) => i.kind === "subagent")).toEqual([
+      expect.objectContaining({ name: "explore", prompt: "Please: No child" }),
+    ]);
+    expect(detail?.timeline.filter((i) => i.kind === "subagentSession")).toEqual([
+      expect.objectContaining({ entryId: "opencode:ses_other", title: "Different child" }),
+    ]);
+    expect(detail?.stats.subagentCount).toBe(2);
+  });
+
+  it("shows each child from the store that serves it (review F006)", async () => {
+    s = await createOpenCodeStore({ v1: true, v2: true });
+    s.v2Session({ id: "ses_p", title: "parent", timeCreated: 1, timeUpdated: 100 });
+    s.v2Message({ id: "m1", sessionId: "ses_p", type: "user", seq: 1, timeCreated: 10, data: { text: "go" } });
+    s.v2Session({ id: "ses_c", title: "stale 2.x child", parentId: "ses_p", timeCreated: 20, timeUpdated: 30 });
+    s.v1Session({ id: "ses_c", title: "new 1.x child", parentId: "ses_p", timeCreated: 20, timeUpdated: 50 });
+    s.v1Session({ id: "ses_d", title: "migrated child", parentId: "ses_p", timeCreated: 21, timeUpdated: 30 });
+    s.v2Session({ id: "ses_d", title: "migrated child", parentId: "ses_p", timeCreated: 21, timeUpdated: 30 });
+
+    const detail = await readOpenCodeDetail("ses_p", { dataDir: s.dataDir });
+
+    expect(
+      detail?.timeline.filter((i) => i.kind === "subagentSession").map((i) => i.kind === "subagentSession" && i.title),
+    ).toEqual(["new 1.x child", "migrated child"]);
+  });
 });

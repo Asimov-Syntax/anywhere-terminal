@@ -50,7 +50,7 @@ describe("readOpenCodeDetail with inline 2.x assistant content", () => {
     );
   });
 
-  it("prefers part rows over inline content when both exist", async () => {
+  it("reads stored parts first, then inline content appended after them", async () => {
     s = await createOpenCodeStore({ v2: true });
     s.v2Session({ id: "ses_p", title: "parts", timeUpdated: 100 });
     s.v2Message({ id: "m1", sessionId: "ses_p", type: "user", seq: 1, timeCreated: 10, data: { text: "hi" } });
@@ -60,7 +60,7 @@ describe("readOpenCodeDetail with inline 2.x assistant content", () => {
       type: "assistant",
       seq: 2,
       timeCreated: 20,
-      data: { agent: "build", model: { id: "m", providerID: "p" }, content: [{ type: "text", text: "stale inline" }] },
+      data: { agent: "build", model: { id: "m", providerID: "p" }, content: [{ type: "text", text: "inline tail" }] },
     });
     s.v2Part({
       messageId: "m2",
@@ -73,7 +73,7 @@ describe("readOpenCodeDetail with inline 2.x assistant content", () => {
 
     const detail = await readOpenCodeDetail("ses_p", { dataDir: s.dataDir });
 
-    expect(detail?.latestMessage).toMatchObject({ role: "assistant", text: "from parts" });
-    expect(JSON.stringify(detail)).not.toContain("stale inline");
+    // Upstream reads a mixed row the same way (opencode a0a2acde0 session/history.ts:90-123).
+    expect(detail?.latestMessage).toMatchObject({ role: "assistant", text: "from parts inline tail" });
   });
 });

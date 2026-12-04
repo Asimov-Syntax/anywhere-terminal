@@ -91,3 +91,13 @@
     - Outcome: Renaming a 2.x-served session writes no OpenCode table and reports not written.
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2rename.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2rename.test.ts`.
+
+## 4. Review remediation
+
+- [x] 4_1 Close round-1 findings — verified: pnpm exec vitest run src/vault/readers/opencodeReader.snapshot.test.ts src/vault/readers/opencodeReader.v2rename.test.ts src/vault/readers/opencodeReader.rename.test.ts src/vault/readers/opencodeReader.v2inline.test.ts src/vault/readers/opencodeReader.v2children.test.ts src/vault/readers/opencodeReader.v2window.test.ts src/vault/messageText.test.ts src/vault/VaultCacheStore.test.ts && pnpm run check-types && pnpm exec biome check src/vault && pnpm exec vitest run src/vault src/providers exit 0
+  - **Deps**: 2_5
+  - **Refs**: .reviews/round-1.md#F001-F007, design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer, design.md#d3-reading-2-x-detail-and-message-records
+  - **Acceptance**:
+    - Outcome: F001-F007 are fixed: store selection is atomic with each read or write, cached pre-change entries are rebuilt, 2.x records continue and hand off, mixed content, exact-only correlation, D1 children and seq-ordered part windows.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.snapshot.test.ts src/vault/readers/opencodeReader.v2rename.test.ts src/vault/readers/opencodeReader.rename.test.ts src/vault/readers/opencodeReader.v2inline.test.ts src/vault/readers/opencodeReader.v2children.test.ts src/vault/readers/opencodeReader.v2window.test.ts src/vault/messageText.test.ts src/vault/VaultCacheStore.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/sqlite.ts`, `src/vault/cacheTypes.ts`, `src/vault/messageText.ts`, `src/vault/readers/opencodeReader.snapshot.test.ts`, `src/vault/readers/opencodeReader.v2rename.test.ts`, `src/vault/readers/opencodeReader.rename.test.ts`, `src/vault/readers/opencodeReader.v2inline.test.ts`, `src/vault/readers/opencodeReader.v2children.test.ts`, `src/vault/readers/opencodeReader.v2window.test.ts`, `src/vault/messageText.test.ts`, `src/vault/VaultCacheStore.test.ts`.

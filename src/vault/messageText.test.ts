@@ -163,3 +163,23 @@ describe("codex paginated rollouts (item_completed)", () => {
     expect(resolveAssistantMessageRef("codex", user, "#7")).toBeNull();
   });
 });
+
+describe("OpenCode 2.x message records (read-opencode-v2-sessions review F003)", () => {
+  const v2 = (type: string, data: Record<string, unknown>) =>
+    JSON.stringify({ message: { id: "msg_2x", type, seq: 3, time_created: 1, data: JSON.stringify(data) }, parts: [] });
+
+  it("accepts a 2.x assistant row as a continuation anchor", () => {
+    expect(resolveAssistantMessageRef("opencode", v2("assistant", { agent: "build", content: [] }), "msg_2x")).toBe(
+      "msg_2x",
+    );
+  });
+
+  it("recovers a 2.x user row's own text", () => {
+    expect(extractMessageText("opencode", v2("user", { text: "fix the parser" }))).toBe("fix the parser");
+  });
+
+  it("refuses 2.x rows that are not human turns", () => {
+    expect(extractMessageText("opencode", v2("synthetic", { text: "injected" }))).toBeNull();
+    expect(resolveAssistantMessageRef("opencode", v2("user", { text: "hi" }), "msg_2x")).toBeNull();
+  });
+});

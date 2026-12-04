@@ -91,18 +91,20 @@ export interface OpenCodeDetailLimits {
  * 2.x detail reads for an id already validated to `[A-Za-z0-9_-]+`. Only
  * `user` and `assistant` rows are turns; the windows and probes count those
  * alone (design.md D3). Parts have no id column, so `message_id:ordinal` is
- * their row key, and message ids sort chronologically within a session.
+ * their row key.
  */
 export function v2DetailSql(sessionId: string, limits: OpenCodeDetailLimits): OpenCodeDetailSql {
   const turns = `session_id = '${sessionId}' AND type IN ('user', 'assistant')`;
   const msgCols = "SELECT id, seq, time_created, type, data FROM session_message";
-  const partCols =
-    "SELECT message_id || ':' || ordinal AS id, message_id, ordinal, time_created, data FROM session_part";
+  // Ordered by the owning message's seq: message ids are not chronological once a
+  // session is forked (`<id>_<seq>` sorts _10 before _9).
+  const partCols = `SELECT p.message_id || ':' || p.ordinal AS id, p.message_id, p.ordinal, p.time_created, p.data
+    FROM session_part p JOIN session_message m ON m.id = p.message_id`;
   return {
     msgHead: `${msgCols} WHERE ${turns} ORDER BY seq ASC LIMIT ${limits.messageHead}`,
     msgTail: `${msgCols} WHERE ${turns} ORDER BY seq DESC LIMIT ${limits.messageTail}`,
-    partHead: `${partCols} WHERE session_id = '${sessionId}' ORDER BY message_id ASC, ordinal ASC LIMIT ${limits.partHead}`,
-    partTail: `${partCols} WHERE session_id = '${sessionId}' ORDER BY message_id DESC, ordinal DESC LIMIT ${limits.partTail}`,
+    partHead: `${partCols} WHERE p.session_id = '${sessionId}' ORDER BY m.seq ASC, p.ordinal ASC LIMIT ${limits.partHead}`,
+    partTail: `${partCols} WHERE p.session_id = '${sessionId}' ORDER BY m.seq DESC, p.ordinal DESC LIMIT ${limits.partTail}`,
     children: `SELECT c.id, c.title, c.agent, c.time_created, (
       SELECT data FROM session_message
       WHERE session_id = c.id AND type = 'user'
@@ -203,11 +205,13 @@ export function v2DetailRows(
         tokens: m.data.tokens,
       },
     });
-    // Rows written before parts moved to `session_part` keep them inline.
-    const rows = stored.get(m.id);
-    const content = rows?.length
-      ? rows.sort((x, y) => x.ordinal - y.ordinal)
-      : inlineContent(m.data.content).map((data) => ({ timeCreated: m.timeCreated, data }));
+    // Stored parts first, then any inline content: rows written before parts moved
+    // to `session_part`, or appended by an older 2.x build (upstream session/history.ts).
+    const head = (stored.get(m.id) ?? []).sort((x, y) => x.ordinal - y.ordinal);
+    // The shared mapper orders parts by time, so the inline tail takes the last
+    // stored part's time to stay behind it.
+    const tailAt = Math.max(m.timeCreated, ...head.map((p) => p.timeCreated));
+    const content = [...head, ...inlineContent(m.data.content).map((data) => ({ timeCreated: tailAt, data }))];
     for (const c of content) {
       const data = v1Part(c.data);
       if (data) {

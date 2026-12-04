@@ -49,7 +49,7 @@ export function resolveAssistantMessageRef(agent: string, record: string, reques
   if (agent === "opencode") {
     const message = asRecord(rec.message);
     const id = message?.id;
-    return parseData(message?.data)?.role === "assistant" && typeof id === "string" && id ? id : null;
+    return openCodeRole(message) === "assistant" && typeof id === "string" && id ? id : null;
   }
   return null;
 }
@@ -77,8 +77,13 @@ function fromCodex(rec: Record<string, unknown>): string | undefined {
 
 function fromOpenCode(rec: Record<string, unknown>): string | undefined {
   const message = asRecord(rec.message);
-  if (parseData(message?.data)?.role !== "user") {
+  if (openCodeRole(message) !== "user") {
     return undefined;
+  }
+  if (message?.type === "user") {
+    // An OpenCode 2.x user row holds its text itself, with no parts.
+    const text = parseData(message.data)?.text;
+    return typeof text === "string" ? text : undefined;
   }
   const parts = Array.isArray(rec.parts) ? rec.parts : [];
   const texts: string[] = [];
@@ -92,6 +97,11 @@ function fromOpenCode(rec: Record<string, unknown>): string | undefined {
     }
   }
   return texts.join(" ");
+}
+
+/** 1.x keeps the role in the payload; a 2.x `session_message` row keeps it in `type`. */
+function openCodeRole(message: Record<string, unknown> | undefined): unknown {
+  return parseData(message?.data)?.role ?? message?.type;
 }
 
 /** OpenCode stores each row's payload as a JSON string in a `data` column. */

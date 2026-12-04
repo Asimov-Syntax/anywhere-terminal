@@ -177,8 +177,9 @@ export type ListReader = (prev?: ReaderListCache, hint?: ReaderRefreshHint) => P
  *  freshness state. v8 removes project transcripts from the top-level list/cache —
  *  they remain exact, explicit detail sources only. v9 tightens provider timestamp
  *  derivation to each store's documented raw type. v10 derives Antigravity CLI
- *  source/resumability from CLI conversation ownership. */
-export const VAULT_CACHE_VERSION = 10 as const;
+ *  source/resumability from CLI conversation ownership. v11 lists one OpenCode entry per
+ *  id across the 1.x and 2.x stores and hides archived OpenCode sessions. */
+export const VAULT_CACHE_VERSION = 11 as const;
 
 /** The persisted cache document (design.md D4). */
 export interface VaultListCacheFileV1 {

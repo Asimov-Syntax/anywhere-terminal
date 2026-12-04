@@ -11,14 +11,23 @@ function okWrite(): ReturnType<typeof vi.fn> {
 
 describe("renameOpenCodeSession", () => {
   it("issues a parameterized UPDATE against session.title and returns true on ok", async () => {
-    const writeSqliteFn = okWrite() as unknown as typeof writeSqlite;
-    const ok = await renameOpenCodeSession("sess-1", "My Name", { dataDir: "/fake/oc", writeSqliteFn });
+    const writeSqliteFn = okWrite();
+    const ok = await renameOpenCodeSession("sess-1", "My Name", {
+      dataDir: "/fake/oc",
+      writeSqliteFn: writeSqliteFn as unknown as typeof writeSqlite,
+    });
     expect(ok).toBe(true);
-    expect(writeSqliteFn).toHaveBeenCalledWith(
-      "/fake/oc/opencode.db",
-      "UPDATE session SET title = ? WHERE id = ? AND (parent_id IS NULL OR parent_id = '')",
-      ["My Name", "sess-1"],
+    const [dbPath, statement, params] = writeSqliteFn.mock.calls[0];
+    expect(dbPath).toBe("/fake/oc/opencode.db");
+    expect(params).toEqual(["My Name", "sess-1"]);
+    // The statement is chosen from the live schema inside the write transaction.
+    const choose = statement as (tables: ReadonlySet<string>) => string | undefined;
+    const root = "UPDATE session SET title = ? WHERE id = ? AND (parent_id IS NULL OR parent_id = '')";
+    expect(choose(new Set(["session"]))).toBe(root);
+    expect(choose(new Set(["session", "session_v2"]))).toMatch(
+      /^UPDATE session SET title = \? .* AND NOT EXISTS \(SELECT 1 FROM session_v2/,
     );
+    expect(choose(new Set(["session_v2"]))).toBeUndefined();
   });
 
   it("returns false and never writes for an unsafe session id", async () => {

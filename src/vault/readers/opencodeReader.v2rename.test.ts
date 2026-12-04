@@ -3,6 +3,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { writeSqlite } from "../sqlite";
 import { createOpenCodeStore, type OpenCodeStoreFixture } from "./__fixtures__/opencodeV2Store";
 import { renameOpenCodeSession } from "./opencodeReader";
 
@@ -30,6 +31,41 @@ function titles(store: OpenCodeStoreFixture, id: string): { v1?: unknown; v2?: u
     db.close();
   }
 }
+
+describe("a schema-chosen write (review round 1, F001)", () => {
+  it("chooses its statement from the live tables and writes in the same transaction", async () => {
+    s = await createOpenCodeStore({ v1: true });
+    s.v1Session({ id: "ses_1", title: "old", timeUpdated: 1000 });
+    // Changed after the store was created, so only a live read sees it.
+    s.exec("CREATE TABLE session_v2 (id text PRIMARY KEY, title text, time_updated integer NOT NULL)");
+    s.exec("INSERT INTO session_v2 (id, title, time_updated) VALUES ('ses_1', 'old', 1000)");
+    const seen: string[][] = [];
+
+    const result = await writeSqlite(
+      s.dbPath,
+      (tables) => {
+        seen.push([...tables].sort());
+        return "UPDATE session SET title = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = session.id AND w.time_updated >= session.time_updated)";
+      },
+      ["New name", "ses_1"],
+    );
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toEqual(expect.arrayContaining(["session", "session_v2"]));
+    expect(result).toMatchObject({ status: "not-found", changes: 0 });
+    expect(titles(s, "ses_1")).toEqual({ v1: "old", v2: "old" });
+  });
+
+  it("writes nothing when no statement is chosen", async () => {
+    s = await createOpenCodeStore({ v1: true });
+    s.v1Session({ id: "ses_1", title: "old", timeUpdated: 1000 });
+
+    const result = await writeSqlite(s.dbPath, () => undefined, ["New name", "ses_1"]);
+
+    expect(result).toMatchObject({ status: "not-found", changes: 0 });
+    expect(titles(s, "ses_1")).toEqual({ v1: "old" });
+  });
+});
 
 describe("renameOpenCodeSession with a 2.x store", () => {
   it("reports not written for a migrated session the 2.x copy serves, and writes neither table", async () => {
