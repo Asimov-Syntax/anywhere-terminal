@@ -66,7 +66,7 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2children.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2children.test.ts`.
 
-- [ ] 2_4 Mark an over-window 2.x detail partial
+- [x] 2_4 Mark an over-window 2.x detail partial — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2window.test.ts && pnpm exec biome check src/vault/readers/opencodeReader.v2window.test.ts exit 0
   - **Deps**: 2_3
   - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d3-reading-2-x-detail-and-message-records
   - **Acceptance**:
