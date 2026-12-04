@@ -18,7 +18,7 @@
         },
         {
           "from": 1796400139913,
-          "to": null
+          "to": 1796402028440
         }
       ],
       "phases": [
@@ -85,7 +85,7 @@
       "windows": [
         {
           "from": 1796400139913,
-          "to": null
+          "to": 1796402028440
         }
       ],
       "phases": [
@@ -95,19 +95,19 @@
         }
       ],
       "firstAt": 1796400139913,
-      "lastAt": 1796401687479,
+      "lastAt": 1796402027939,
       "buckets": [
         {
           "runtime": "claude",
           "phase": "plan",
           "agent": "asm-review-master",
           "model": "gpt-5.6-sol",
-          "messages": 35,
-          "inputTokens": 453930,
-          "outputTokens": 44623,
-          "reasoningTokens": 22837,
+          "messages": 45,
+          "inputTokens": 478720,
+          "outputTokens": 54148,
+          "reasoningTokens": 27835,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 5661312,
+          "cacheReadTokens": 8692096,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,
@@ -120,14 +120,14 @@
           "phase": "plan",
           "agent": "main",
           "model": "claude-opus-5-5",
-          "messages": 35,
-          "inputTokens": 72,
-          "outputTokens": 50334,
-          "reasoningTokens": 14506,
-          "cacheWriteTokens": 340931,
-          "cacheReadTokens": 9251171,
+          "messages": 43,
+          "inputTokens": 92,
+          "outputTokens": 56076,
+          "reasoningTokens": 15039,
+          "cacheWriteTokens": 353588,
+          "cacheReadTokens": 11839242,
           "extra": {
-            "cacheWrite5mTokens": 340931,
+            "cacheWrite5mTokens": 353588,
             "cacheWrite1hTokens": 0,
             "webSearchRequests": 0,
             "webFetchRequests": 0
@@ -192,12 +192,12 @@
           "phase": "plan",
           "agent": "asm-review-logic",
           "model": "gpt-6.1-terra",
-          "messages": 14,
-          "inputTokens": 87168,
-          "outputTokens": 3755,
-          "reasoningTokens": 247,
+          "messages": 18,
+          "inputTokens": 119149,
+          "outputTokens": 5059,
+          "reasoningTokens": 313,
           "cacheWriteTokens": 0,
-          "cacheReadTokens": 432256,
+          "cacheReadTokens": 506368,
           "extra": {
             "cacheWrite5mTokens": 0,
             "cacheWrite1hTokens": 0,

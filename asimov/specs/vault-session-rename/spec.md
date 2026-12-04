@@ -46,3 +46,12 @@ When the user renames a **Codex** or **OpenCode** session to a non-empty name, t
 
 The native title write MUST bind the user-supplied name as a SQL parameter (never string-concatenated) and MUST target a session id that has already passed the agent's id-safety guard, scoped to the same visibility as the vault list (Codex non-archived threads; OpenCode root sessions) so a stale/forged id cannot rename a hidden row. The write MUST open the live store with a short busy timeout so a concurrently-running agent's WAL lock does not fail the write while bounding how long the synchronous write can block, and MUST NOT hold a long-lived transaction. An empty (after-trim) name for a Codex/OpenCode session SHALL clear the sidecar overlay only and MUST NOT write an empty title into the store.
 
+### Requirement: OpenCode 2 sessions rename through the sidecar
+
+An OpenCode session served from the 2.x `session_v2` table SHALL be renamed through the sidecar registry, and the system MUST NOT write to any 2.x table.
+
+#### Scenario: A 2.x OpenCode session is renamed
+
+- **WHEN** the user renames an OpenCode session whose served copy is in `session_v2`
+- **THEN** the name is stored in the sidecar registry and no OpenCode table changes
+

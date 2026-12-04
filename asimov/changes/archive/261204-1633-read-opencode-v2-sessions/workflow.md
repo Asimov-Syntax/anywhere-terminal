@@ -14,14 +14,14 @@
 
 - [x] All tasks done (`tasks.md`)
 - [x] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
-- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
-- [ ] Gate: implementation approved
-- [ ] Design sync complete _(`[-]` + reason when no shared design changed)_
+- [x] Review done _(user-initiated; `[-]` + reason if skipped)_ — rounds 1-3, final APPROVE (.reviews/round-3.md)
+- [x] Gate: implementation approved
+- [-] Design sync complete — no shared DESIGN.md contract changed; the OpenCode 2.x store behaviour lives in specs/{agent-session-index,vault-session-preview,vault-session-rename} (applied at archive)
 
 ## Archive
 
-- [ ] Apply deltas: `bun run asm change apply`
-- [ ] Archive change: `bun run asm change archive`
+- [x] Apply deltas: `bun run asm change apply`
+- [x] Archive change: `bun run asm change archive`
 
 > Commit everything after archive. No box: `archive` ticks its own before the commit exists, and a tick is evidence — git history is the record here.
 
@@ -41,6 +41,8 @@ Planned at: 16ceff24
 Verify gate (2026-12-04, HEAD 575b2d40): check-types exit 0; biome check src exit 0 (7 pre-existing warnings, none in changed files); test:unit exit 0 — 369 files / 8430 tests passed, 2 skipped (opencodeReader.installed and one pre-existing skip). Real-dependency task 1_4 ran against the real store (OPENCODE_REAL_DB=1) and passed.
 Review round 1 (REJECT, 7 BLOCK): all accepted and fixed in 4f15e09a (task 4_1). Rework refused F003-F007 (witness test files changed, by design) and F001/F002 have no witness, so all go to re-review. Re-verify (HEAD 4f15e09a): check-types 0; biome check src 0 (7 pre-existing warnings); test:unit 370 files / 8442 tests passed, 2 skipped; real store (OPENCODE_REAL_DB=1) passed.
 Review round 2 (BLOCK, 1): F001-F003 and F005-F007 verified fixed; F004 recurred (carried part with an older timestamp at a later ordinal). Fixed in 04250a6f (task 4_2). Re-verify (HEAD 04250a6f): check-types 0; biome check src 0 (7 pre-existing warnings); test:unit 370 files / 8443 tests passed, 2 skipped.
+Review round 3 (APPROVE): F004 verified fixed; all F001-F007 closed. Arbiter rejected a proposed tool/text interleaving blocker (established D3 shared-mapper representation).
+Fastlane auto-decision (2026-12-04): implementation approved and archive invoked, under the user's fastlane goal (review APPROVE, verify gate green, no X: unverified rows, no accepted risk). Unapproved knowledge candidates stay in Notes, not promoted.
 Witnesses: none — design.md has no obligation ledger and docs/DESIGN.md has no Cross-Cutting Invariants registry.
 Build drift (2026-12-04): HEAD d07cb741 vs planned 16ceff24 — the intervening commits (adapt-opencode-launch-to-v2) touch launch/agentHooks files only, not the reader; no material drift.
 Deviation (1_1): the list first probes `sqlite_master` for `session`/`session_v2`, because a fresh 2.x store has no 1.x `session` table and the 1.x query would fail there. The inherited list stub in opencodeReader.test.ts answers that probe as a 1.x store.

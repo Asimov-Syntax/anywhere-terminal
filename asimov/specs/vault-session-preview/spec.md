@@ -431,7 +431,6 @@ retiring a session from that retention SHALL NOT license a second attempt agains
 - **THEN** the count of outstanding reads stays at or below that retention rather than growing with
   each cadence tick
 
-
 ### Requirement: Provider Timestamp Boundaries
 
 Every timestamp emitted in a Vault entry or timeline SHALL be a finite integer epoch-millisecond number. Claude and Codex transcript JSONL timestamps SHALL accept provider-profile strings (uppercase `T`, uppercase `Z` or a numeric offset, seconds `00`–`59`) or numeric epoch milliseconds; decimal strings SHALL NOT be reinterpreted as epochs. Codex SQLite `_ms` fields and OpenCode SQLite `time_*` fields SHALL accept numbers only. Invalid values SHALL preserve the caller's existing missing-value sentinel rather than rejecting the containing record.
@@ -443,3 +442,13 @@ Claude workflow-manifest `startTime` is the sole legacy exception: it SHALL acce
 - **WHEN** a transcript record carries `"1750000000000"` as its timestamp
 - **THEN** the timestamp is treated as missing rather than as epoch milliseconds
 - **AND** the record remains available with the source-specific missing timestamp value
+
+### Requirement: OpenCode 2 session detail
+
+For an OpenCode session served from the 2.x store, the per-agent detail read SHALL read `session_message` rows in `seq` order and the assistant content held in `session_part` rows (or inline in a message that has no parts). It SHALL embed direct children from `session_v2` rows whose `parent_id` names the session. It SHALL meet the same selection, exclusion, bounding, head-and-tail retention and partial-read rules this specification sets for OpenCode sessions.
+
+#### Scenario: Assistant reply stored as parts
+
+- **WHEN** a 2.x assistant message row has empty inline content and its text is in `session_part` rows
+- **THEN** that text is the preview's latest assistant message
+
