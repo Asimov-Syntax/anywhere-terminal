@@ -54,7 +54,7 @@
 
 ## 4. Review round 1
 
-- [ ] 4_1 Serve unknown after a failed refresh
+- [x] 4_1 Serve unknown after a failed refresh — verified: pnpm exec vitest run src/opencode/generation.test.ts && pnpm exec biome check src/opencode exit 0
   - **Deps**: 3_2
   - **Refs**: design.md#d1-one-cached-opencode-generation-probe
   - **Acceptance**:

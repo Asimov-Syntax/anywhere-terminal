@@ -68,16 +68,22 @@ describe("createOpenCodeGenerationProbe", () => {
     await expect(probe.probe()).resolves.toBe("v2");
   });
 
-  it("keeps the last good verdict across a failed refresh", async () => {
+  it.each([
+    ["1.19.6", "v1"],
+    ["opencode v2.4.4", "v2"],
+  ] as const)("serves unknown, not the expired %s verdict, after a failed refresh", async (first, cached) => {
     let t = 0;
-    const exec = fakeExec(["opencode v2.4.4", new Error("timeout"), "opencode v2.4.4"]);
+    const exec = fakeExec([first, new Error("timeout"), "opencode dev build", first]);
     const probe = createOpenCodeGenerationProbe({ exec, now: () => t });
-    await probe.probe();
+    await expect(probe.probe()).resolves.toBe(cached);
     t = OPENCODE_GENERATION_TTL_MS;
-    await expect(probe.probe()).resolves.toBe("v2");
-    // The failure left the verdict stale, so the next call probes again.
-    await probe.probe();
+    await expect(probe.probe()).resolves.toBe("unknown");
+    // Unclassifiable output is a failure too; neither is cached, so each call re-probes.
+    await expect(probe.probe()).resolves.toBe("unknown");
     expect(exec).toHaveBeenCalledTimes(3);
+    expect(probe.latest()).toBe("unknown");
+    await vi.waitFor(() => expect(probe.latest()).toBe(cached));
+    expect(exec).toHaveBeenCalledTimes(4);
   });
 
   it("shares one in-flight probe between concurrent callers", async () => {

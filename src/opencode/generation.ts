@@ -71,10 +71,11 @@ export function createOpenCodeGenerationProbe(
       checkedAt = now();
       return verdict;
     }
-    // A failure is not cached, so the next call retries. A transient failure
-    // keeps the last good verdict: flipping a 2.x host back to 1.x behaviour
-    // would hide the user's configuration.
-    return known ?? "unknown";
+    // Not cached, so the next call retries; and an expired verdict is never
+    // served on: it may name the generation the user just upgraded away from.
+    known = undefined;
+    checkedAt = Number.NEGATIVE_INFINITY;
+    return "unknown";
   };
 
   const probe = (): Promise<OpenCodeGeneration> => {
