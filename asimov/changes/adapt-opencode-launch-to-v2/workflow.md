@@ -40,3 +40,4 @@ Knowledge candidate: OpenCode 2 reads OPENCODE_CONFIG_DIR as a replacement for ~
 Planned at: 16ceff24
 Verify gate (2026-12-04, ecb51496): check-types exit 0; `pnpm exec biome check src` exit 0 (7 warnings, none in changed files); `pnpm run test:unit` exit 0 — 358 files passed, 1 skipped (generation.installed.test.ts, opt-in), 8393 tests passed; real dependency `OPENCODE_REAL_PROBE=1 … generation.installed.test.ts` exit 0 against opencode 1.19.6.
 Witnesses: none — no obligation ledger in design.md, and no DESIGN.md cross-cutting invariant rows are touched.
+Review handback: round-1 F001 accepted within D1; F002 split — D3 changed (install warms the probe instead of awaiting it), proposal Must-not narrowed to spawn-time env and activation, D2 states the bounded launch wait (rebuttal goes to re-review); budget unchanged; parent/child IDs none. The user confirmed this revision in triage on 2026-12-04.

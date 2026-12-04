@@ -11,7 +11,7 @@ Evidence: [docs/research/20261204-opencode-v2-terminal-integration.md](../../../
 A single host-side probe answers `"v1" | "v2" | "unknown"` for the `opencode` executable as resolved by the extension host (the same name lookup a vault launch uses to spawn it).
 
 - It runs `opencode --version` with a bounded timeout (5 s) and reads the first `v?<major>.<minor>.<patch>` in stdout+stderr: major ≥ 2 → `"v2"`, major 1 → `"v1"`, otherwise or on any failure → `"unknown"`.
-- A successful classification is cached for 60 s. Failures are not cached.
+- A successful classification is cached for 60 s. Failures are not cached, and a completed failed or unclassifiable probe makes `"unknown"` the current verdict for both `probe()` and `latest()`. An expired verdict is never served after a refresh fails.
 - Concurrent callers share one in-flight probe.
 - Consumers treat `"unknown"` exactly as `"v1"`.
 - It exposes an async `probe()` and a synchronous `latest()` that returns the last cached verdict (or `"unknown"`) and starts a refresh when the cache is stale.
@@ -30,7 +30,7 @@ The OpenCode registry definition carries V2 command forms alongside the V1 forms
 - continue `opencode --prompt <prompt>`
 - start: unchanged
 
-Every entry point that builds an OpenCode resume or continue command awaits D1 and picks the forms for that generation: resume, continue and `buildResumeCommandString`. Fresh start is the same on both generations and is not probed. Other agents never trigger the probe.
+Every entry point that builds an OpenCode resume or continue command awaits D1 (bounded by its 5 s timeout; a fresh cached verdict answers at once) and picks the forms for that generation: resume, continue and `buildResumeCommandString`. Fresh start is the same on both generations and is not probed. Other agents never trigger the probe.
 
 #### Rationale
 
@@ -40,7 +40,7 @@ The V2 root command accepts only `dir, -c, -s, -p, --auto, --standalone, --serve
 
 #### Contract
 
-The OpenCode environment contribution is computed per terminal. It is empty whenever D1's `latest()` returns `"v2"`. Otherwise it is the existing V1 contribution (`OPENCODE_CONFIG_DIR` → our plugin directory), with every existing preservation rule kept. Hook install also awaits `probe()` once so the first terminals see a fresh verdict. Nothing is written to or removed from our plugin directory because of the generation.
+The OpenCode environment contribution is computed per terminal. It is empty whenever D1's `latest()` returns `"v2"`. Otherwise it is the existing V1 contribution (`OPENCODE_CONFIG_DIR` → our plugin directory), with every existing preservation rule kept. Hook install starts `probe()` without awaiting it, so activation never waits on it. Until that probe settles, `latest()` returns `"unknown"` and new terminals get the V1 contribution. Nothing is written to or removed from our plugin directory because of the generation.
 
 #### Rationale
 

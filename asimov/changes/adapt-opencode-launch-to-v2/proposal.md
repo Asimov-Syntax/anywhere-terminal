@@ -23,7 +23,7 @@ M (≤3d)
 ### Must not
 - Change any launch or environment behaviour while the installed OpenCode reports 1.x or its version can't be determined.
 - Add, remove or rewrite files in a configuration directory the user owns (specs/agent-hook-identity).
-- Block terminal creation on the version probe.
+- Block the spawn of an ordinary terminal (its environment contribution) or extension activation on the version probe. A vault OpenCode resume/continue may wait for the probe, bounded by its timeout, as Cursor launches already wait for their executable probe.
 
 ## Risk Level
 MEDIUM — it touches the launch argv and every terminal's environment. A wrong classification either keeps a flag V2 rejects or drops identity on V1. The unknown-version fallback (today's behaviour) bounds that risk.

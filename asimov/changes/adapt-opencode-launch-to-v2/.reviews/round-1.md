@@ -1,0 +1,51 @@
+# Review round 1
+- Date: 2026-12-04
+- Cycle: 1
+- Mode: discovery
+- Head: 5e9e00a4197f1a07c33cd704c7b3c49fa1f8400d
+- Dirty: yes; untracked asimov/changes/adapt-opencode-launch-to-v2/analytics.json and unrelated docs/ROADMAP.md, docs/roadmaps/, docs/research/20260919-* were outside the committed target
+- Reviewable-lines: 166 added production-source lines
+- Specialists: 4; logic, contracts, data-security/integrity, and performance spawned; frontend skipped because no browser/UI behavior changed; reuse skipped because no material equivalence or ownership question remained
+- Coverage: Reviewed the committed 675571ee..HEAD production diff, approved D1-D3/spec deltas, launch/provider seams, hook environment and support tests. Settled bounds: one in-flight version process, 60 s successful-verdict TTL, 5 s process timeout, failures uncached. Recorded Verify gate is passing; asm change verify-status reports task 1_1 scope-changed for src/opencode/generation.installed.test.ts while the later full gate records that file in the passing suite. Focused isolated witnesses below were executed and failed as expected. Gaps: no installed V2 binary/manual V2 launch; V2 behavior remains fixture-only. Broad type/lint/test gates were not rerun.
+- Verdict: BLOCK
+- Blocking: 2
+- Warnings: 0
+- Suggestions: 0
+
+### F001
+- Severity: BLOCK
+- Confidence: HIGH
+- Priority: P1
+- Agent: asm-review-logic; corroborated by asm-review-contracts
+- Class: feature
+- Provenance: same-change
+- File: src/opencode/generation.ts:69-77
+- Title: Failed refresh reuses an expired generation for the next launch
+- Evidence: After the 60 s TTL, a failed or unclassifiable run returns known at line 77 instead of unknown. That contradicts approved D1 (failures yield unknown; unknown is V1) and feeds the expired verdict into VaultLauncher.ts:71-72 and opencodeConfigDir.ts:89. The current generation test at lines 71-80 explicitly preserves this divergent behavior.
+- Impact: After an in-window generation change plus one transient failed version probe, the next launch uses the previous generation's command/environment. A cached V1 verdict can therefore add -m/--agent to V2, whose accepted contract says those flags are rejected; a cached V2 verdict against V1 drops the selected model/agent and reporting contribution.
+- Reach: 1. A successful V1 probe is cached. 2. OpenCode is upgraded to V2 and the TTL expires. 3. The refresh fails transiently or is unparseable. 4. run() returns stale V1. 5. VaultLauncher selects the V1 resume/continue form. 6. V2 rejects -m/--agent and the requested primary launch does not start.
+- Adjudicated-by: chair
+- Adjudication: Walked generation.ts:59-77 -> VaultLauncher.ts:71-72 -> LaunchBuilder.ts:355/402 -> registry.ts:175-177. An isolated injected probe with initial V1, TTL expiry and failed refresh produced [--session, ses_abc, -m, m, --agent, build]; approved D2 establishes that V2 rejects the added flags.
+- Witness: bun -e 'import { createOpenCodeGenerationProbe, OPENCODE_GENERATION_TTL_MS } from "./src/opencode/generation.ts"; let t=0,c=0; const p=createOpenCodeGenerationProbe({now:()=>t,exec:async()=>++c===1?{stdout:"2.4.4",stderr:""}:Promise.reject(new Error("timeout"))}); await p.probe(); t=OPENCODE_GENERATION_TTL_MS; if (await p.probe() !== "unknown") process.exit(1)' — catches retention of an expired successful verdict after a failed refresh
+- SuggestedFix: Make every completed failed/unclassifiable refresh expose unknown immediately while leaving the failure uncached for retry; keep any historical verdict separately from the verdict consumers may use, and replace the current stale-retention test with both V1-to-V2 and V2-to-V1 failed-refresh regressions.
+- Status: accepted
+- Triage: Accept — within D1. A completed failed or unclassifiable refresh makes "unknown" the current verdict for probe() and latest(); failures stay uncached. The stale-retention test is replaced with V1→V2 and V2→V1 failed-refresh regressions (task 4_1). User confirmed 2026-12-04.
+
+### F002
+- Severity: BLOCK
+- Confidence: HIGH
+- Priority: P1
+- Agent: asm-review-logic
+- Class: feature
+- Provenance: same-change
+- File: src/vault/VaultLauncher.ts:53-72
+- Title: The version probe gates tab and PTY creation
+- Evidence: OpenCode resume/continue await generationFor(), which awaits the probe. The probe timeout is 5 s at generation.ts:11-13,64. TerminalViewProvider.ts:455 awaits resolve before openSessionTab reaches SessionManager.createSession at lines 469-477. With reporting enabled, extension.ts:529-532 also awaits the probe during reconciliation, and AgentHookController.ts:134-163 plus extension.ts:643 await that reconciliation during activation. This conflicts with the accepted proposal boundary that terminal creation must not block on the version probe.
+- Impact: A cold or stale hung probe leaves no tab or PTY for up to 5 s on every OpenCode resume/continue after an uncached failure; enabled reporting can also delay extension activation and all terminal surfaces by the same bound.
+- Reach: 1. The cache is cold/stale and opencode --version hangs. 2. The user requests OpenCode resume/continue, or activation reconciles enabled reporting. 3. The path awaits the probe until its 5 s timeout. 4. SessionManager.createSession and tabCreated are not reached during that interval. 5. The primary terminal-launch flow is visibly blocked despite the accepted no-block boundary.
+- Adjudicated-by: chair
+- Adjudication: Walked VaultLauncher.ts:53-72 -> TerminalViewProvider.ts:455-477 and extension.ts:529-532 -> AgentHookController.ts:134-163 -> extension.ts:643. The isolated witness held the injected probe for 500 ms and the 50 ms race observed blocked before resolve could return.
+- Witness: bun -e 'import { VaultLauncher } from "./src/vault/VaultLauncher.ts"; const e={id:"opencode:s",agent:"opencode",sessionId:"s",title:"t",cwd:"/tmp",modified:1,flags:{}}; const s={getLaunchTarget:async()=>({entry:e,verify:async()=>true}),getEntry:async()=>e}; const l=new VaultLauncher(s,{},()=>new Promise(r=>setTimeout(()=>r("unknown"),500))); const x=await Promise.race([l.resolve(e.id,"resume").then(()=>"resolved"),new Promise(r=>setTimeout(()=>r("blocked"),50))]); if(x==="blocked") process.exit(1)' — catches a resume path that waits for generation before it can create the terminal
+- SuggestedFix: Hand back to planning to reconcile D2/D3's await language with the accepted no-block boundary, then warm/refresh asynchronously and choose an immediate safe verdict on launch so tab/PTY creation is not gated by the process probe.
+- Status: open
+- Triage: Partial accept, partial rebuttal (user-confirmed 2026-12-04). ACCEPT the activation path: hook install will start the probe without awaiting it, and until it settles new terminals get the V1 contribution (plan revision of D3; task 4_2). REBUT the vault launch path: an OpenCode resume/continue is an explicit user action, and existing launches already wait on bounded probes before the tab exists. Cursor runs up to two 2 s probes in resolveAgentExecutable (src/cursor/CursorExecutableResolver.ts:74-110) before VaultLauncher.resolve returns. Not waiting would make the first V2 launch after a cold start use V1 flags that V2 rejects — the F001 failure again. The proposal's no-block Must-not is revised to cover spawn-time environment and activation; it also states that a vault OpenCode launch may wait for the probe up to its 5 s timeout (plan revision of D2). The F002 witness tests the rebutted launch half, so it is expected to stay red; the accepted half gets its own witness in task 4_2.

@@ -51,3 +51,21 @@
     - Outcome: After the cached v1 verdict expires and the probe reports v2, later terminals get no config directory.
     - Verify: command pnpm exec vitest run src/agentHooks/opencodeConfigDir.refresh.test.ts
   - **Plan**: `src/agentHooks/opencodeConfigDir.ts`, `src/agentHooks/opencodeConfigDir.refresh.test.ts` cover the stale-verdict refresh.
+
+## 4. Review round 1
+
+- [ ] 4_1 Serve unknown after a failed refresh
+  - **Deps**: 3_2
+  - **Refs**: design.md#d1-one-cached-opencode-generation-probe
+  - **Acceptance**:
+    - Outcome: After a cached verdict expires and the refresh fails, probe and latest report unknown.
+    - Verify: command pnpm exec vitest run src/opencode/generation.test.ts
+  - **Plan**: `src/opencode/generation.ts`, `src/opencode/generation.test.ts` (round-1 F001).
+
+- [ ] 4_2 Warm the probe without delaying activation
+  - **Deps**: 4_1
+  - **Refs**: design.md#d3-the-hook-environment-omits-the-config-directory-on-v2
+  - **Acceptance**:
+    - Outcome: Hook install resolves before a pending version probe settles.
+    - Verify: command pnpm exec vitest run src/agentHooks/opencodeConfigDir.warm.test.ts
+  - **Plan**: `src/agentHooks/opencodeConfigDir.ts`, `src/extension.ts`, `src/agentHooks/opencodeConfigDir.warm.test.ts` (round-1 F002, activation half).
