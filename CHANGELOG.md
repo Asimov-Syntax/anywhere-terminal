@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-05
+
+### Added
+
+- **OpenCode 2 support.** The Vault lists, previews and opens message records for sessions created by OpenCode 2.x, which stores them in new tables. A session copied over from 1.x during the upgrade appears once. Renaming a 2.x session from the Vault keeps the new name in AnyWhere Terminal without writing to OpenCode's store.
+
+### Fixed
+
+- **Resume and Continue work with OpenCode 2.** The installed OpenCode version is detected, and on 2.x launches drop the `-m`/`--agent` flags that 2.x rejects. On 1.x, or when the version can't be determined, launches are unchanged.
+- **Your OpenCode 2 configuration is no longer replaced in AnyWhere terminals.** OpenCode 2 treats `OPENCODE_CONFIG_DIR` as a replacement for `~/.config/opencode`, so it is no longer set when 2.x is installed. Opt-in OpenCode session identity reporting is unavailable on 2.x for now.
+- **Archived OpenCode sessions are hidden from the Vault**, on both 1.x and 2.x.
+
 ## [0.21.0] — 2026-12-04
 
 ### Added
