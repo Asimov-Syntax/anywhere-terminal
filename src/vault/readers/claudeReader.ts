@@ -40,7 +40,7 @@ import {
   resolveClaudeWorkflowAgentPath,
   scanClaudeSessionPath,
 } from "./claudePaths";
-import { extractUserText, readLatestTailFields, streamClaudeRecords } from "./claudeRecords";
+import { claudePermissionMode, extractUserText, readLatestTailFields, streamClaudeRecords } from "./claudeRecords";
 import {
   buildTeamThread,
   readClaudeTeamSegment,
@@ -121,7 +121,7 @@ async function parseClaudeFile(filePath: string): Promise<ClaudeFileFields | nul
       // Permission mode is session STATE, not an attribute — LAST one in this
       // window wins, never the first (D1). The tail scan overrides it below.
       if (typeof obj.permissionMode === "string") {
-        fields.permissionMode = obj.permissionMode;
+        fields.permissionMode = claudePermissionMode(obj.permissionMode);
       }
       if (summary === undefined && obj.type === "summary" && typeof obj.summary === "string") {
         summary = obj.summary;

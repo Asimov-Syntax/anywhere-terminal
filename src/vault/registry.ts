@@ -77,11 +77,14 @@ const claude: AgentVaultDefinition = {
   cwdPolicy: "preserve",
   authEnvAllowlist: [...CLAUDE_AUTH_ENV_ALLOWLIST],
   // Ids ARE claude's own `--permission-mode` values, so a captured posture
-  // selects its choice by equality with no mapping table (D11).
+  // selects its choice by equality with no mapping table (D11). `default` stays
+  // although newer CLIs call it `manual`: both accept it, older ones lack `manual`.
   permissionChoices: [
     { id: "default", label: "Ask for permission", args: ["--permission-mode", "default"] },
     { id: "plan", label: "Plan only", args: ["--permission-mode", "plan"] },
     { id: "acceptEdits", label: "Accept edits", args: ["--permission-mode", "acceptEdits"] },
+    { id: "auto", label: "Auto (safe actions without asking)", args: ["--permission-mode", "auto"] },
+    { id: "dontAsk", label: "Don't ask (deny unapproved tools)", args: ["--permission-mode", "dontAsk"] },
     {
       id: "bypassPermissions",
       label: "Bypass permission checks",
