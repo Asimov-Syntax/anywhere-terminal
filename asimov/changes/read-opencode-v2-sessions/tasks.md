@@ -101,3 +101,11 @@
     - Outcome: F001-F007 are fixed: store selection is atomic with each read or write, cached pre-change entries are rebuilt, 2.x records continue and hand off, mixed content, exact-only correlation, D1 children and seq-ordered part windows.
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.snapshot.test.ts src/vault/readers/opencodeReader.v2rename.test.ts src/vault/readers/opencodeReader.rename.test.ts src/vault/readers/opencodeReader.v2inline.test.ts src/vault/readers/opencodeReader.v2children.test.ts src/vault/readers/opencodeReader.v2window.test.ts src/vault/messageText.test.ts src/vault/VaultCacheStore.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/sqlite.ts`, `src/vault/cacheTypes.ts`, `src/vault/messageText.ts`, `src/vault/readers/opencodeReader.snapshot.test.ts`, `src/vault/readers/opencodeReader.v2rename.test.ts`, `src/vault/readers/opencodeReader.rename.test.ts`, `src/vault/readers/opencodeReader.v2inline.test.ts`, `src/vault/readers/opencodeReader.v2children.test.ts`, `src/vault/readers/opencodeReader.v2window.test.ts`, `src/vault/messageText.test.ts`, `src/vault/VaultCacheStore.test.ts`.
+
+- [x] 4_2 Close round-2 findings — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2inline.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers && pnpm exec vitest run src/vault/readers exit 0
+  - **Deps**: 4_1
+  - **Refs**: .reviews/round-2.md#F004, design.md#d3-reading-2-x-detail-and-message-records
+  - **Acceptance**:
+    - Outcome: A 2.x message's parts preview in ordinal order even when a carried part is timestamped earlier.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2inline.test.ts
+  - **Plan**: `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2inline.test.ts`.

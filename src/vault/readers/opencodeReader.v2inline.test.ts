@@ -76,4 +76,39 @@ describe("readOpenCodeDetail with inline 2.x assistant content", () => {
     // Upstream reads a mixed row the same way (opencode a0a2acde0 session/history.ts:90-123).
     expect(detail?.latestMessage).toMatchObject({ role: "assistant", text: "from parts inline tail" });
   });
+
+  it("keeps ordinal order when a carried part is timestamped before its predecessor (review round 2, F004)", async () => {
+    s = await createOpenCodeStore({ v2: true });
+    s.v2Session({ id: "ses_c", title: "carried", timeUpdated: 100 });
+    s.v2Message({ id: "m1", sessionId: "ses_c", type: "user", seq: 1, timeCreated: 10, data: { text: "hi" } });
+    s.v2Message({
+      id: "m2",
+      sessionId: "ses_c",
+      type: "assistant",
+      seq: 2,
+      timeCreated: 20,
+      data: { agent: "build", model: { id: "m", providerID: "p" }, content: [] },
+    });
+    s.v2Part({
+      messageId: "m2",
+      sessionId: "ses_c",
+      ordinal: 0,
+      type: "text",
+      timeCreated: 30,
+      data: { type: "text", text: "stored head" },
+    });
+    // Carried from inline content after a re-upgrade: a later ordinal at the message's older time.
+    s.v2Part({
+      messageId: "m2",
+      sessionId: "ses_c",
+      ordinal: 1,
+      type: "text",
+      timeCreated: 20,
+      data: { type: "text", text: "carried tail" },
+    });
+
+    const detail = await readOpenCodeDetail("ses_c", { dataDir: s.dataDir });
+
+    expect(detail?.latestMessage).toMatchObject({ role: "assistant", text: "stored head carried tail" });
+  });
 });

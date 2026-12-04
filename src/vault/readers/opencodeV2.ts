@@ -207,15 +207,19 @@ export function v2DetailRows(
     });
     // Stored parts first, then any inline content: rows written before parts moved
     // to `session_part`, or appended by an older 2.x build (upstream session/history.ts).
-    const head = (stored.get(m.id) ?? []).sort((x, y) => x.ordinal - y.ordinal);
-    // The shared mapper orders parts by time, so the inline tail takes the last
-    // stored part's time to stay behind it.
-    const tailAt = Math.max(m.timeCreated, ...head.map((p) => p.timeCreated));
-    const content = [...head, ...inlineContent(m.data.content).map((data) => ({ timeCreated: tailAt, data }))];
+    const content = [
+      ...(stored.get(m.id) ?? []).sort((x, y) => x.ordinal - y.ordinal),
+      ...inlineContent(m.data.content).map((data) => ({ timeCreated: m.timeCreated, data })),
+    ];
+    // The shared mapper orders parts by time, but ordinal is the 2.x order: a part
+    // carried from inline content keeps the message's older time at a later
+    // ordinal (upstream projector.ts:653-674). A running maximum keeps both.
+    let at = m.timeCreated;
     for (const c of content) {
+      at = Math.max(at, c.timeCreated);
       const data = v1Part(c.data);
       if (data) {
-        parts.push({ messageId: m.id, timeCreated: c.timeCreated, data });
+        parts.push({ messageId: m.id, timeCreated: at, data });
       }
     }
   }
