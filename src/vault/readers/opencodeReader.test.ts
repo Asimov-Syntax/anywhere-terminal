@@ -7,8 +7,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SqliteResult } from "../sqlite";
 import { lookupOpenCodeEntry, readOpenCodeSessions } from "./opencodeReader";
 
+/** A 1.x store: the list's table probe finds `session`; every other query gets `result`. */
 function stubSqlite(result: SqliteResult) {
-  return vi.fn(async (_dbPath: string, _sql: string) => result);
+  return vi.fn(
+    async (_dbPath: string, sql: string): Promise<SqliteResult> =>
+      result.status === "ok" && sql.includes("sqlite_master") ? { status: "ok", rows: [{ name: "session" }] } : result,
+  );
 }
 
 async function openCodeEntry(sessionId: string, options?: Parameters<typeof lookupOpenCodeEntry>[1]) {
@@ -37,7 +41,8 @@ describe("readOpenCodeSessions", () => {
   it("queries the session table joined to the latest assistant message, recency-ordered", async () => {
     const fn = stubSqlite({ status: "ok", rows: ROWS });
     await readOpenCodeSessions({ dataDir: "/x/oc", readSqliteFn: fn });
-    const [dbPath, sql] = fn.mock.calls[0];
+    expect(fn.mock.calls[0][1]).toContain("sqlite_master");
+    const [dbPath, sql] = fn.mock.calls[1];
     expect(dbPath).toBe("/x/oc/opencode.db");
     expect(sql).toContain("FROM session s");
     expect(sql).toContain('data LIKE \'%"role":"assistant"%\'');
@@ -206,12 +211,12 @@ describe("readOpenCodeSessions: incremental store stamp", () => {
     const dir = await makeDb();
     const fn = stubSqlite({ status: "ok", rows: ROWS });
     const first = await readOpenCodeSessions({ dataDir: dir, readSqliteFn: fn }, undefined);
-    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledTimes(2); // table probe + list
     expect(first.cache.kind).toBe("store");
     const firstCount = first.entries.length;
 
     const second = await readOpenCodeSessions({ dataDir: dir, readSqliteFn: fn }, first.cache);
-    expect(fn).toHaveBeenCalledTimes(1); // unchanged store → no re-query
+    expect(fn).toHaveBeenCalledTimes(2); // unchanged store → no re-query
     expect(second.entries).toHaveLength(firstCount);
   });
 
@@ -222,7 +227,7 @@ describe("readOpenCodeSessions: incremental store stamp", () => {
     const future = new Date(Date.now() + 60_000);
     await fsp.utimes(path.join(dir, "opencode.db"), future, future);
     await readOpenCodeSessions({ dataDir: dir, readSqliteFn: fn }, first.cache);
-    expect(fn).toHaveBeenCalledTimes(2);
+    expect(fn).toHaveBeenCalledTimes(4);
   });
 });
 

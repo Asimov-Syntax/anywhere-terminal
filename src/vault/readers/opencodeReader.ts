@@ -42,6 +42,7 @@ import {
   truncate,
   truncateRich,
 } from "./detail";
+import { STORE_TABLES_SQL, storeTablesOf, V2_SESSION_SELECT, v2ModelAndAgent } from "./opencodeV2";
 import { MAX_RECORD_BYTES, type RecordLineResult } from "./recordLine";
 import { parseEpochMilliseconds } from "./timestamp";
 
@@ -64,7 +65,7 @@ const CHILD_LIMIT = 100;
 // adds the top-level `parent_id` filter + ordering/limit; the single-entry resolve
 // The point lookup adds `WHERE s.id = ?` and keeps no filter so a child session
 // is still resolvable by id for resume.
-const OPENCODE_SESSION_SELECT = `SELECT s.id, s.title, s.directory, s.time_updated, (
+const V1_SESSION_SUBQUERIES = `(
     SELECT data FROM message
     WHERE session_id = s.id AND data LIKE '%"role":"assistant"%'
     ORDER BY time_created DESC LIMIT 1
@@ -73,13 +74,32 @@ const OPENCODE_SESSION_SELECT = `SELECT s.id, s.title, s.directory, s.time_updat
     WHERE p.session_id = s.id AND m.data LIKE '%"role":"user"%'
       AND p.data LIKE '%"type":"text"%' AND p.data NOT LIKE '%"synthetic":true%'
     ORDER BY p.time_created ASC LIMIT 1
-) AS first_user_part
+) AS first_user_part`;
+
+const OPENCODE_SESSION_SELECT = `SELECT s.id, s.title, s.directory, s.time_updated, ${V1_SESSION_SUBQUERIES}
 FROM session s`;
 
 const OPENCODE_SESSION_SQL = `${OPENCODE_SESSION_SELECT}
 WHERE s.parent_id IS NULL OR s.parent_id = ''
 ORDER BY s.time_updated DESC
 LIMIT ${ROW_LIMIT}`;
+
+/**
+ * The list once `session_v2` exists: each store's roots, newest first, each
+ * capped before the merge so neither branch maps more than one list's worth.
+ */
+function openCodeListSql(tables: { v1: boolean }): string {
+  const v2 = `SELECT * FROM (${V2_SESSION_SELECT}
+WHERE v.parent_id IS NULL OR v.parent_id = ''
+ORDER BY v.time_updated DESC LIMIT ${ROW_LIMIT})`;
+  const v1 = `SELECT * FROM (SELECT 'v1' AS store, s.id, s.title, s.directory, s.time_updated, NULL AS agent, NULL AS model,
+  ${V1_SESSION_SUBQUERIES}
+FROM session s
+WHERE s.parent_id IS NULL OR s.parent_id = ''
+ORDER BY s.time_updated DESC LIMIT ${ROW_LIMIT})`;
+  return `SELECT * FROM (${tables.v1 ? `${v2}\nUNION ALL\n${v1}` : v2})
+ORDER BY time_updated DESC LIMIT ${ROW_LIMIT}`;
+}
 
 export interface OpenCodeReaderOptions {
   home?: string;
@@ -169,7 +189,7 @@ function mapSessionRow(row: Record<string, unknown>): VaultSessionEntry | null {
   if (!sessionId) {
     return null;
   }
-  const { model, agent } = parseAssistant(row.last_assistant);
+  const { model, agent } = row.store === "v2" ? v2ModelAndAgent(row) : parseAssistant(row.last_assistant);
   // Prefer the session's real title; fall back to the first user message when
   // the title is absent or OpenCode's placeholder (#5).
   const rawTitle = asString(row.title);
@@ -256,7 +276,17 @@ export async function readOpenCodeSessions(
     };
   }
 
-  const result = await readSqliteFn(dbPath, OPENCODE_SESSION_SQL);
+  // The tables decide the query: a 2.x store may have no 1.x `session` table at all.
+  const probe = await readSqliteFn(dbPath, STORE_TABLES_SQL);
+  const tables = probe.status === "ok" ? storeTablesOf(probe.rows) : undefined;
+  const result =
+    probe.status !== "ok" || !tables
+      ? probe
+      : tables.v2
+        ? await readSqliteFn(dbPath, openCodeListSql(tables))
+        : tables.v1
+          ? await readSqliteFn(dbPath, OPENCODE_SESSION_SQL)
+          : { status: "ok" as const, rows: [] };
 
   if (result.status === "query-error" || result.status === "db-unreachable") {
     // Cache EMPTY sources so a query-error is retried next refresh, not reused as

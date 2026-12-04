@@ -1,12 +1,12 @@
 ## 1. List
 
-- [ ] 1_1 List 2.x sessions from `session_v2`
+- [x] 1_1 List 2.x sessions from `session_v2` — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2list.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers exit 0
   - **Deps**: none
   - **Refs**: specs/agent-session-index/spec.md#read-opencode-sessions, design.md#d2-mapping-a-2-x-session-row-to-an-entry
   - **Acceptance**:
     - Outcome: A 2.x-schema store lists its root sessions with title fallback, model and agent mapped.
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2list.test.ts
-  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/__fixtures__/opencodeV2Store.ts` (store built from opencode `a0a2acde0` DDL), `src/vault/readers/opencodeReader.v2list.test.ts`.
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/__fixtures__/opencodeV2Store.ts` (store built from opencode `a0a2acde0` DDL), `src/vault/readers/opencodeReader.v2list.test.ts`, `src/vault/readers/opencodeReader.test.ts` (its stub answers the new table probe as a 1.x store).
 
 - [ ] 1_2 List each session id once across both stores
   - **Deps**: 1_1
