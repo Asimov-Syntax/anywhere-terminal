@@ -99,6 +99,9 @@ FROM session s`;
 // newer. Each side excludes what the other serves, so a merge is disjoint. The
 // exclusions ignore archiving, so an archived copy never lets its stale twin back.
 const V1_SUPERSEDED = "EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = s.id AND w.time_updated >= s.time_updated)";
+/** {@link V1_SUPERSEDED} for an UPDATE, whose target row cannot take the `s` alias. */
+const V1_SUPERSEDED_LIVE =
+  "EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = session.id AND w.time_updated >= session.time_updated)";
 const V2_SUPERSEDED = "EXISTS (SELECT 1 FROM session o WHERE o.id = v.id AND o.time_updated > v.time_updated)";
 
 function servedV2(where: string, tables: OpenCodeStoreTables): string {
@@ -278,13 +281,20 @@ export async function renameOpenCodeSession(
   if (!isSafeOpenCodeId(sessionId)) {
     return false;
   }
-  const { dbPath } = resolveOpencodePaths(options);
+  const { dbPath, readSqliteFn } = resolveOpencodePaths(options);
+  // 2.x titles are projections of an event log, so a 2.x-served id is never
+  // written natively; the caller's sidecar holds its name (design.md D4).
+  const probe = await readSqliteFn(dbPath, STORE_TABLES_SQL);
+  if (probe.status !== "ok" && probe.status !== "no-db") {
+    return false; // which store serves this id is unknown
+  }
+  const tables = probe.status === "ok" ? storeTablesOf(probe.rows) : { v1: true, v2: false };
+  if (!tables.v1) {
+    return false;
+  }
+  const root = "UPDATE session SET title = ? WHERE id = ? AND (parent_id IS NULL OR parent_id = '')";
   const writeFn = options.writeSqliteFn ?? writeSqlite;
-  const result = await writeFn(
-    dbPath,
-    "UPDATE session SET title = ? WHERE id = ? AND (parent_id IS NULL OR parent_id = '')",
-    [name, sessionId],
-  );
+  const result = await writeFn(dbPath, tables.v2 ? `${root} AND NOT ${V1_SUPERSEDED_LIVE}` : root, [name, sessionId]);
   return result.status === "ok" && result.changes > 0;
 }
 

@@ -84,7 +84,7 @@
 
 ## 3. Rename
 
-- [ ] 3_1 Rename a 2.x session through the sidecar
+- [x] 3_1 Rename a 2.x session through the sidecar — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2rename.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers && pnpm exec vitest run src/vault/readers/opencodeReader.rename.test.ts exit 0
   - **Deps**: 1_5
   - **Refs**: specs/vault-session-rename/spec.md#opencode-2-sessions-rename-through-the-sidecar, design.md#d4-renaming-a-2-x-served-session-uses-the-sidecar
   - **Acceptance**:
