@@ -89,13 +89,19 @@ LIMIT ${ROW_LIMIT}`;
  * capped before the merge so neither branch maps more than one list's worth.
  */
 function openCodeListSql(tables: { v1: boolean }): string {
+  // One entry per id (design.md D1): the 2.x copy unless the 1.x copy is strictly
+  // newer. Each branch excludes what the other serves, so the merge is disjoint.
+  const v2Served = tables.v1
+    ? "\n  AND NOT EXISTS (SELECT 1 FROM session o WHERE o.id = v.id AND o.time_updated > v.time_updated)"
+    : "";
   const v2 = `SELECT * FROM (${V2_SESSION_SELECT}
-WHERE v.parent_id IS NULL OR v.parent_id = ''
+WHERE (v.parent_id IS NULL OR v.parent_id = '')${v2Served}
 ORDER BY v.time_updated DESC LIMIT ${ROW_LIMIT})`;
   const v1 = `SELECT * FROM (SELECT 'v1' AS store, s.id, s.title, s.directory, s.time_updated, NULL AS agent, NULL AS model,
   ${V1_SESSION_SUBQUERIES}
 FROM session s
-WHERE s.parent_id IS NULL OR s.parent_id = ''
+WHERE (s.parent_id IS NULL OR s.parent_id = '')
+  AND NOT EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = s.id AND w.time_updated >= s.time_updated)
 ORDER BY s.time_updated DESC LIMIT ${ROW_LIMIT})`;
   return `SELECT * FROM (${tables.v1 ? `${v2}\nUNION ALL\n${v1}` : v2})
 ORDER BY time_updated DESC LIMIT ${ROW_LIMIT}`;

@@ -8,7 +8,7 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2list.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/__fixtures__/opencodeV2Store.ts` (store built from opencode `a0a2acde0` DDL), `src/vault/readers/opencodeReader.v2list.test.ts`, `src/vault/readers/opencodeReader.test.ts` (its stub answers the new table probe as a 1.x store).
 
-- [ ] 1_2 List each session id once across both stores
+- [x] 1_2 List each session id once across both stores — verified: pnpm exec vitest run src/vault/readers/opencodeReader.dedupe.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers exit 0
   - **Deps**: 1_1
   - **Refs**: specs/agent-session-index/spec.md#one-opencode-entry-per-session-id, design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer
   - **Acceptance**:
