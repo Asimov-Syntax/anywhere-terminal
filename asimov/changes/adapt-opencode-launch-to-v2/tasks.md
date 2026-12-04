@@ -44,7 +44,7 @@
     - Verify: command pnpm exec vitest run src/agentHooks/opencodeConfigDir.generation.test.ts
   - **Plan**: `src/agentHooks/opencodeConfigDir.ts`, `src/extension.ts`, `src/agentHooks/opencodeConfigDir.generation.test.ts` gate the contribution per terminal.
 
-- [ ] 3_2 Pick up an upgrade without reloading the window
+- [x] 3_2 Pick up an upgrade without reloading the window — verified: pnpm exec vitest run src/agentHooks/opencodeConfigDir.refresh.test.ts && pnpm exec biome check src/agentHooks/opencodeConfigDir.refresh.test.ts exit 0
   - **Deps**: 3_1
   - **Refs**: design.md#d1-one-cached-opencode-generation-probe, design.md#d3-the-hook-environment-omits-the-config-directory-on-v2
   - **Acceptance**:
