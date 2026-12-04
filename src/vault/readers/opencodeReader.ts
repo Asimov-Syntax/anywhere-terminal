@@ -14,6 +14,7 @@ import { boundedPreview } from "../preview";
 import {
   readPrimarySqlite,
   type readSqlite,
+  type SqliteSnapshot,
   withPrimarySqliteSnapshot,
   type withSqliteSnapshot,
   writeSqlite,
@@ -43,10 +44,13 @@ import {
   truncateRich,
 } from "./detail";
 import {
+  type OpenCodeDetailSql,
   type OpenCodeStoreTables,
   STORE_TABLES_SQL,
   storeTablesOf,
   V2_SESSION_SELECT,
+  v2DetailRows,
+  v2DetailSql,
   v2ModelAndAgent,
 } from "./opencodeV2";
 import { MAX_RECORD_BYTES, type RecordLineResult } from "./recordLine";
@@ -66,6 +70,13 @@ const DETAIL_PART_HEAD = 1000;
 const DETAIL_PART_TAIL = 4000;
 /** Bound the direct-child stubs embedded in a parent's detail timeline. */
 const CHILD_LIMIT = 100;
+const V2_DETAIL_LIMITS = {
+  messageHead: DETAIL_MESSAGE_HEAD,
+  messageTail: DETAIL_MESSAGE_TAIL,
+  partHead: DETAIL_PART_HEAD,
+  partTail: DETAIL_PART_TAIL,
+  child: CHILD_LIMIT,
+};
 
 // Shared SELECT (columns + correlated title/first-prompt subqueries). The list
 // adds the top-level `parent_id` filter + ordering/limit; the single-entry resolve
@@ -126,6 +137,27 @@ ORDER BY v.time_updated DESC LIMIT ${ROW_LIMIT})`;
 ORDER BY s.time_updated DESC LIMIT ${ROW_LIMIT})`;
   return `SELECT * FROM (${tables.v1 ? `${v2}\nUNION ALL\n${v1}` : v2})
 ORDER BY time_updated DESC LIMIT ${ROW_LIMIT}`;
+}
+
+/** Which store serves one id under D1, or undefined when the store could not be read. */
+async function servingStore(snapshot: SqliteSnapshot, sessionId: string): Promise<"v1" | "v2" | undefined> {
+  const probe = await snapshot.query(STORE_TABLES_SQL);
+  if (probe.status !== "ok") {
+    return undefined;
+  }
+  const tables = storeTablesOf(probe.rows);
+  if (!tables.v2 || !tables.v1) {
+    return tables.v2 ? "v2" : "v1";
+  }
+  const served =
+    await snapshot.query(`SELECT 'v2' AS store FROM session_v2 v WHERE v.id = '${sessionId}' AND NOT ${V2_SUPERSEDED}
+UNION ALL
+SELECT 'v1' AS store FROM session s WHERE s.id = '${sessionId}' AND NOT ${V1_SUPERSEDED}
+LIMIT 1`);
+  if (served.status !== "ok") {
+    return undefined;
+  }
+  return served.rows[0]?.store === "v1" ? "v1" : "v2";
 }
 
 /** One id from whichever store serves it; no root or archive filter, so any session resumes. */
@@ -428,8 +460,10 @@ function opencodeToolLabel(tool: string, input: Record<string, unknown>): string
     case "read":
     case "edit":
     case "write":
-      return strField(input.filePath) ?? strField(input.file_path);
+      // 2.x names the argument `path`.
+      return strField(input.filePath) ?? strField(input.file_path) ?? strField(input.path);
     case "bash":
+    case "shell":
       return strField(input.command);
     case "grep":
     case "glob":
@@ -851,25 +885,59 @@ export async function readOpenCodeDetail(
   // One snapshot for every query: `readSqlite` copies the live DB per call, so
   // independent reads could compare a probe against windows from another version
   // of the database and prove nothing about either.
+  const v1Sql: OpenCodeDetailSql = {
+    msgHead: msgHeadSql,
+    msgTail: msgTailSql,
+    partHead: partHeadSql,
+    partTail: partTailSql,
+    children: childrenSql,
+    msgProbe: msgProbeSql,
+    partProbe: partProbeSql,
+    childProbe: childProbeSql,
+  };
   const read = await (options.withSqliteSnapshotFn ?? withPrimarySqliteSnapshot)(dbPath, async (snapshot) => {
+    const store = await servingStore(snapshot, sessionId);
+    if (!store) {
+      return undefined;
+    }
+    const sql = store === "v2" ? v2DetailSql(sessionId, V2_DETAIL_LIMITS) : v1Sql;
     const [msgHeadRes, msgTailRes, partHeadRes, partTailRes, childRes, msgProbeRes, partProbeRes, childProbeRes] =
       await Promise.all([
-        snapshot.query(msgHeadSql),
-        snapshot.query(msgTailSql),
-        snapshot.query(partHeadSql),
-        snapshot.query(partTailSql),
-        snapshot.query(childrenSql),
-        snapshot.query(msgProbeSql),
-        snapshot.query(partProbeSql),
-        snapshot.query(childProbeSql),
+        snapshot.query(sql.msgHead),
+        snapshot.query(sql.msgTail),
+        snapshot.query(sql.partHead),
+        snapshot.query(sql.partTail),
+        snapshot.query(sql.children),
+        snapshot.query(sql.msgProbe),
+        snapshot.query(sql.partProbe),
+        snapshot.query(sql.childProbe),
       ]);
-    return { msgHeadRes, msgTailRes, partHeadRes, partTailRes, childRes, msgProbeRes, partProbeRes, childProbeRes };
+    return {
+      store,
+      msgHeadRes,
+      msgTailRes,
+      partHeadRes,
+      partTailRes,
+      childRes,
+      msgProbeRes,
+      partProbeRes,
+      childProbeRes,
+    };
   });
-  if (read.status !== "ok") {
+  if (read.status !== "ok" || !read.value) {
     return null;
   }
-  const { msgHeadRes, msgTailRes, partHeadRes, partTailRes, childRes, msgProbeRes, partProbeRes, childProbeRes } =
-    read.value;
+  const {
+    store,
+    msgHeadRes,
+    msgTailRes,
+    partHeadRes,
+    partTailRes,
+    childRes,
+    msgProbeRes,
+    partProbeRes,
+    childProbeRes,
+  } = read.value;
   if (
     msgHeadRes.status !== "ok" ||
     msgTailRes.status !== "ok" ||
@@ -888,8 +956,10 @@ export async function readOpenCodeDetail(
   }
   const partRows = dedupeById([...partHeadRes.rows, ...partTailRes.rows]);
 
-  const messages = parseMessageRows(msgRows);
-  const parts = parsePartRows(partRows);
+  const { messages, parts } =
+    store === "v2"
+      ? v2DetailRows(msgRows, partRows)
+      : { messages: parseMessageRows(msgRows), parts: parsePartRows(partRows) };
   // A failed child query is NOT a session with no children. Every other failed
   // query in this read returns null; this one substituted an empty list, and a
   // caller reading the timeline for delegations would report "delegated

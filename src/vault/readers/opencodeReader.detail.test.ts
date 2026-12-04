@@ -20,7 +20,14 @@ import { MAX_RECORD_BYTES } from "./recordLine";
 function snapshotOf(query: (db: string, sql: string) => Promise<SqliteResult>) {
   return (async (dbPath: string, callback: (snapshot: SqliteSnapshot) => Promise<unknown>) => ({
     status: "ok" as const,
-    value: await callback({ query: (sql: string) => query(dbPath, sql) }),
+    // A 1.x store: the table probe is answered here so each test's mock sees only
+    // the detail reads it routes.
+    value: await callback({
+      query: (sql: string) =>
+        sql.includes("sqlite_master")
+          ? Promise.resolve<SqliteResult>({ status: "ok", rows: [{ name: "session" }] })
+          : query(dbPath, sql),
+    }),
   })) as unknown as typeof withSqliteSnapshot;
 }
 

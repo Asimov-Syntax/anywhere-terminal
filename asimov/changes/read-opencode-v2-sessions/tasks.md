@@ -42,13 +42,13 @@
 
 ## 2. Detail
 
-- [ ] 2_1 Preview a 2.x session's messages and tools
+- [x] 2_1 Preview a 2.x session's messages and tools — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2detail.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers && pnpm exec vitest run src/vault/readers/opencodeReader.detail.test.ts src/vault/readers/opencodeReader.test.ts exit 0
   - **Deps**: 3_1
   - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d3-reading-2-x-detail-and-message-records
   - **Acceptance**:
     - Outcome: A 2.x detail shows first prompt, latest reply, tool steps and tokens from part rows.
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2detail.test.ts
-  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2detail.test.ts`.
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2detail.test.ts`, `src/vault/readers/opencodeReader.detail.test.ts` (its snapshot shim answers the new table probe as a 1.x store).
 
 - [ ] 2_2 Read legacy inline assistant content
   - **Deps**: 2_1
