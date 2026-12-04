@@ -324,7 +324,7 @@ describe("build: continue with a chosen target", () => {
       agent: "codex",
       permissionChoiceId: "read-only",
     });
-    expect(spec.args).toEqual(["-a", "untrusted", "-s", "read-only", "go"]);
+    expect(spec.args).toEqual(["-a", "on-request", "-s", "read-only", "go"]);
   });
 
   it("forwards the claude auth env only when claude is the target", () => {

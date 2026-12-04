@@ -437,10 +437,11 @@ describe("readCodexSessions: incremental store stamp", () => {
     });
     const first = await readCodexSessions({ codexDir: dir, readSqliteFn: fn }, undefined);
     expect(first.entries).toHaveLength(2);
+    const perRead = fn.mock.calls.length;
 
     await readCodexSessions({ codexDir: dir, readSqliteFn: fn }, first.cache);
 
-    expect(fn).toHaveBeenCalledTimes(6);
+    expect(fn).toHaveBeenCalledTimes(2 * perRead);
   });
 
   it("retries a query-error instead of reusing it as an empty success", async () => {
@@ -448,9 +449,10 @@ describe("readCodexSessions: incremental store stamp", () => {
     const fn = stubSqlite({ status: "query-error", rows: [], error: "boom" });
     const first = await readCodexSessions({ codexDir: dir, readSqliteFn: fn }, undefined);
     expect(first.unreadable).toBe(1);
+    const perRead = fn.mock.calls.length;
     // Empty sources cached → next refresh must re-query (not reuse the error as ok).
     const second = await readCodexSessions({ codexDir: dir, readSqliteFn: fn }, first.cache);
-    expect(fn).toHaveBeenCalledTimes(4);
+    expect(fn).toHaveBeenCalledTimes(2 * perRead);
     expect(second.unreadable).toBe(1);
   });
 });

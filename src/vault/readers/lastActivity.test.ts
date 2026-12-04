@@ -187,3 +187,25 @@ describe("readLastActivityLine", () => {
     expect(await readLastActivityLine(file, "claude")).toBeNull();
   });
 });
+
+describe("readLastActivityLine: codex paginated rollouts", () => {
+  const item = (itemPayload: Record<string, unknown>): string =>
+    JSON.stringify({ type: "event_msg", payload: { type: "item_completed", turn_id: "t", item: itemPayload } });
+
+  it("answers with an AgentMessage turn item, commentary included", async () => {
+    const file = await write("paginated.jsonl", [
+      item({ type: "UserMessage", id: "u", content: [{ type: "text", text: "1+1=?", text_elements: [] }] }),
+      item({ type: "AgentMessage", id: "a", content: [{ type: "Text", text: "checking" }], phase: "commentary" }),
+      item({ type: "Reasoning", id: "r", summary_text: [], raw_content: [] }),
+      JSON.stringify({ type: "response_item", payload: { type: "message", role: "developer", content: [] } }),
+    ]);
+    expect(await readLastActivityLine(file, "codex")).toBe("checking");
+  });
+
+  it("answers with a UserMessage turn item's text", async () => {
+    const file = await write("paginated-user.jsonl", [
+      item({ type: "UserMessage", id: "u", content: [{ type: "text", text: "run the tests", text_elements: [] }] }),
+    ]);
+    expect(await readLastActivityLine(file, "codex")).toBe("run the tests");
+  });
+});

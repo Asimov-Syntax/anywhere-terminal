@@ -1,5 +1,6 @@
 // src/vault/readers/codexReader.rename.test.ts — native rename write into
-// Codex threads.title (write-vault-rename-to-store 2_2).
+// Codex threads.name/title (write-vault-rename-to-store 2_2). The per-history-mode
+// column choice runs against a real engine in codexReader.drift.test.ts.
 
 import { describe, expect, it, vi } from "vitest";
 import type { writeSqlite } from "../sqlite";
@@ -16,8 +17,8 @@ describe("renameCodexThread", () => {
     expect(ok).toBe(true);
     const [dbPath, sql, params] = (writeSqliteFn as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(dbPath).toBe("/fake/codex/state_5.sqlite");
-    expect(sql).toBe("UPDATE threads SET title = ? WHERE id = ? AND archived = 0");
-    expect(params).toEqual(["My Name", "thread-1"]);
+    expect(sql).toContain("WHERE id = ? AND archived = 0");
+    expect(params).toEqual(["My Name", "My Name", "thread-1"]);
   });
 
   it("returns false and never writes for an unsafe thread id", async () => {

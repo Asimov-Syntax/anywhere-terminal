@@ -9,6 +9,17 @@
 
 import { createReadStream } from "node:fs";
 import * as readline from "node:readline";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream";
+import * as zlib from "node:zlib";
+
+/** Codex compresses cold rollouts to `<name>.jsonl.zst` (rollout/src/compression.rs). */
+export const ZSTD_SUFFIX = ".zst";
+
+/** zlib gained zstd in Node 22.15; VS Code's Electron may ship an older Node. */
+export function canReadZstd(): boolean {
+  return typeof zlib.createZstdDecompress === "function";
+}
 
 /**
  * Every physical line, blanks included.
@@ -19,10 +30,26 @@ import * as readline from "node:readline";
  */
 export async function* streamJsonlLines(filePath: string): AsyncGenerator<{ line: string; lineNo: number }> {
   let stream: ReturnType<typeof createReadStream> | undefined;
+  let decompress: Readable | undefined;
   let rl: readline.Interface | undefined;
   try {
-    stream = createReadStream(filePath, { encoding: "utf8" });
-    rl = readline.createInterface({ input: stream, crlfDelay: Number.POSITIVE_INFINITY });
+    let input: Readable;
+    if (filePath.endsWith(ZSTD_SUFFIX)) {
+      if (!canReadZstd()) {
+        throw new Error("zstd is not available in this runtime");
+      }
+      stream = createReadStream(filePath);
+      const zstd = zlib.createZstdDecompress();
+      decompress = zstd;
+      // `pipe` would leave a read error on the file stream, unseen by readline,
+      // and the iteration would hang; pipeline destroys the decompressor with it.
+      pipeline(stream, zstd, () => undefined);
+      input = zstd;
+    } else {
+      stream = createReadStream(filePath, { encoding: "utf8" });
+      input = stream;
+    }
+    rl = readline.createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
     let lineNo = 0;
     for await (const line of rl) {
       lineNo += 1;
@@ -30,6 +57,7 @@ export async function* streamJsonlLines(filePath: string): AsyncGenerator<{ line
     }
   } finally {
     rl?.close();
+    decompress?.destroy();
     stream?.destroy();
   }
 }

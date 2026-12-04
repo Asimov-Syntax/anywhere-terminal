@@ -15,7 +15,7 @@ import { asRecord } from "../../utils/record";
 import { isResolvedPathInside } from "../../utils/resolvedPathBoundary";
 import type { ReaderListCache, ReaderResultWithState } from "../cacheTypes";
 import { boundedPreview } from "../preview";
-import { readPrimarySqlite, type readSqlite, type SqliteStatus, writeSqlite } from "../sqlite";
+import { readPrimarySqlite, type readSqlite, type SqliteResult, type SqliteStatus, writeSqlite } from "../sqlite";
 import { sameStamps, stampStoreFiles, storeFilePaths } from "../storeStamp";
 import {
   formatEntryId,
@@ -26,6 +26,7 @@ import {
   type VaultTimelineItem,
 } from "../types";
 import type { ReaderResult } from "./claudeReader";
+import { codexEventMessage } from "./codexMessage";
 import {
   boundActivity,
   boundTimeline,
@@ -42,8 +43,8 @@ import {
   truncate,
   truncateRich,
 } from "./detail";
-import { streamJsonlLines, streamJsonlObjects } from "./jsonlStream";
-import { findRecordLine, type RecordLineResult } from "./recordLine";
+import { canReadZstd, streamJsonlLines, streamJsonlObjects, ZSTD_SUFFIX } from "./jsonlStream";
+import { findRecordLine, MAX_RECORD_BYTES, type RecordLineResult } from "./recordLine";
 import { parseEpochMilliseconds, parseStoredTimestamp } from "./timestamp";
 
 /** Bound the SQLite read so the vault list stays cheap (D2). */
@@ -53,15 +54,29 @@ const CODEX_THREAD_COLUMNS = `id, rollout_path, cwd, title, model, git_branch,
        approval_mode, sandbox_policy, reasoning_effort,
        first_user_message, updated_at_ms`;
 
-const CODEX_THREADS_UNLIMITED_SQL = `SELECT ${CODEX_THREAD_COLUMNS}
-FROM threads
-WHERE archived = 0
-ORDER BY updated_at_ms DESC`;
+/** `history_mode` and `name` arrived together (state migrations 0040/0041). */
+const CODEX_NAMING_COLUMNS = "name, history_mode";
 
-const CODEX_THREADS_WITH_SOURCE_SQL = `SELECT ${CODEX_THREAD_COLUMNS}, source
+/** Attached threads (migration 0062) are side chats codex's own list hides. */
+const EXCLUDE_ATTACHED_THREADS = " AND attached_thread_parent_id IS NULL";
+
+function codexThreadsSql(extraColumns: string, extraWhere = ""): string {
+  return `SELECT ${CODEX_THREAD_COLUMNS}${extraColumns}
 FROM threads
-WHERE archived = 0
+WHERE archived = 0${extraWhere}
 ORDER BY updated_at_ms DESC`;
+}
+
+const CODEX_THREADS_UNLIMITED_SQL = codexThreadsSql("");
+
+const CODEX_THREADS_WITH_SOURCE_SQL = codexThreadsSql(", source");
+
+/** Newest schema first: each older store answers a column it lacks with a query-error. */
+const CODEX_THREADS_WITH_SOURCE_LADDER = [
+  codexThreadsSql(`, ${CODEX_NAMING_COLUMNS}, source`, EXCLUDE_ATTACHED_THREADS),
+  codexThreadsSql(`, ${CODEX_NAMING_COLUMNS}, source`),
+  CODEX_THREADS_WITH_SOURCE_SQL,
+];
 
 const CODEX_THREAD_SPAWN_EDGES_SQL = "SELECT parent_thread_id, child_thread_id, status FROM thread_spawn_edges";
 
@@ -69,8 +84,27 @@ const SQLITE_PARENTAGE_CACHE_KEY = "__codex_sqlite_parentage_available__";
 
 /** Single-thread lookup for the single-entry resolve (readCodexEntry). `id` is
  *  validated by isSafeCodexId before this is called, so the embed is injection-safe. */
-function codexThreadByIdSql(id: string): string {
-  return `SELECT ${CODEX_THREAD_COLUMNS} FROM threads WHERE id = '${id}' LIMIT 1`;
+function codexThreadByIdLadder(id: string): string[] {
+  return [
+    `SELECT ${CODEX_THREAD_COLUMNS}, ${CODEX_NAMING_COLUMNS} FROM threads WHERE id = '${id}' LIMIT 1`,
+    `SELECT ${CODEX_THREAD_COLUMNS} FROM threads WHERE id = '${id}' LIMIT 1`,
+  ];
+}
+
+/** The first rung the store's schema can answer; a non-schema failure stops the climb. */
+async function readFirstSupported(
+  dbPath: string,
+  readSqliteFn: typeof readSqlite,
+  ladder: readonly string[],
+): Promise<SqliteResult> {
+  let result: SqliteResult = { status: "query-error", rows: [] };
+  for (const sql of ladder) {
+    result = await readSqliteFn(dbPath, sql);
+    if (result.status !== "query-error") {
+      return result;
+    }
+  }
+  return result;
 }
 
 export interface CodexReaderOptions {
@@ -95,6 +129,16 @@ function asString(v: unknown): string | undefined {
 
 /** The only values codex's `-s/--sandbox` flag accepts (codex-cli ≥0.136). */
 const CODEX_SANDBOX_MODES = new Set(["read-only", "workspace-write", "danger-full-access"]);
+
+/** The only values `-a` still accepts (utils/cli approval_mode_cli_arg.rs). The
+ *  store also holds retired `untrusted`/`on-failure` and granular JSON policies,
+ *  which would make the resume fail to parse its arguments. */
+const CODEX_APPROVAL_MODES = new Set(["on-request", "never"]);
+
+function parseApproval(raw: unknown): string | undefined {
+  const mode = asString(raw);
+  return mode && CODEX_APPROVAL_MODES.has(mode) ? mode : undefined;
+}
 
 /** A `managed` policy lists per-path filesystem `access`; any `write` entry means
  *  the closest CLI bucket is workspace-write, otherwise read-only. */
@@ -140,7 +184,20 @@ function parseSandbox(raw: unknown): string | undefined {
   if (type === "managed") {
     return managedToCliMode(policy);
   }
+  // A `disabled` profile applies no sandbox at all. `external` (sandboxed by the
+  // caller) has no CLI equivalent, so it falls through to omitting the flag.
+  if (type === "disabled") {
+    return "danger-full-access";
+  }
   return undefined;
+}
+
+/** Paginated threads display `name`; their `title` is derived search text. Legacy
+ *  threads display `title` first (state runtime/threads.rs mark_thread_paginated). */
+function codexThreadTitle(row: Record<string, unknown>): string | undefined {
+  const name = asString(row.name)?.trim() || undefined;
+  const title = asString(row.title);
+  return row.history_mode === "paginated" ? (name ?? title) : (title ?? name);
 }
 
 function mapThreadRow(row: Record<string, unknown>): VaultSessionEntry | null {
@@ -148,7 +205,7 @@ function mapThreadRow(row: Record<string, unknown>): VaultSessionEntry | null {
   if (!sessionId) {
     return null; // unusable row (D8)
   }
-  const title = asString(row.title) ?? asString(row.first_user_message) ?? "";
+  const title = codexThreadTitle(row) ?? asString(row.first_user_message) ?? "";
   return {
     id: formatEntryId("codex", sessionId),
     agent: "codex",
@@ -159,7 +216,7 @@ function mapThreadRow(row: Record<string, unknown>): VaultSessionEntry | null {
     gitBranch: asString(row.git_branch),
     flags: {
       model: asString(row.model),
-      approval: asString(row.approval_mode),
+      approval: parseApproval(row.approval_mode),
       sandbox: parseSandbox(row.sandbox_policy),
       reasoningEffort: asString(row.reasoning_effort),
     },
@@ -280,7 +337,7 @@ async function readCodexThreadRowsForParentage(
   dbPath: string,
   readSqliteFn: typeof readSqlite,
 ): Promise<CodexThreadRowsRead> {
-  const withSource = await readSqliteFn(dbPath, CODEX_THREADS_WITH_SOURCE_SQL);
+  const withSource = await readFirstSupported(dbPath, readSqliteFn, CODEX_THREADS_WITH_SOURCE_LADDER);
   if (withSource.status === "ok") {
     return { status: "ok", rows: withSource.rows, hasSource: true };
   }
@@ -367,15 +424,34 @@ async function walkJsonl(dir: string): Promise<string[]> {
   } catch {
     return out;
   }
+  const names = new Set(dirents.map((dirent) => dirent.name));
   for (const dirent of dirents) {
     const full = path.join(dir, dirent.name);
     if (dirent.isDirectory()) {
       out.push(...(await walkJsonl(full)));
-    } else if (dirent.isFile() && dirent.name.endsWith(".jsonl")) {
+    } else if (dirent.isFile() && isReadableRolloutName(dirent.name, names)) {
       out.push(full);
     }
   }
   return out;
+}
+
+/** A `.jsonl`, or a `.jsonl.zst` this runtime can read whose plain twin is gone
+ *  (codex reads the plain file first while both exist). */
+function isReadableRolloutName(name: string, siblings: Set<string>): boolean {
+  if (name.endsWith(".jsonl")) {
+    return true;
+  }
+  return name.endsWith(`.jsonl${ZSTD_SUFFIX}`) && canReadZstd() && !siblings.has(name.slice(0, -ZSTD_SUFFIX.length));
+}
+
+/** Rollout basenames lead with their creation time, so the greater plain name is
+ *  the newer rollout; the plain file wins a tie with its compressed twin. */
+function isNewerRollout(candidate: string, current: string): boolean {
+  const plainName = (p: string) => path.basename(p.endsWith(ZSTD_SUFFIX) ? p.slice(0, -ZSTD_SUFFIX.length) : p);
+  const a = plainName(candidate);
+  const b = plainName(current);
+  return a > b || (a === b && !candidate.endsWith(ZSTD_SUFFIX) && current.endsWith(ZSTD_SUFFIX));
 }
 
 async function readFirstLine(filePath: string): Promise<string | undefined> {
@@ -421,7 +497,9 @@ async function buildCodexJsonlEntry(filePath: string, sessionIdOverride?: string
 /** Degraded source: minimal entries from session_meta first lines. */
 async function readCodexJsonlFallback(sessionsDir: string): Promise<ReaderResult> {
   const files = await walkJsonl(sessionsDir);
-  const entries: VaultSessionEntry[] = [];
+  // A reverted thread keeps its older rollouts beside the new one, all under the
+  // same session id: list the thread once, from its newest rollout.
+  const bySession = new Map<string, VaultSessionEntry>();
   let unreadable = 0;
 
   for (const filePath of files) {
@@ -431,15 +509,19 @@ async function readCodexJsonlFallback(sessionsDir: string): Promise<ReaderResult
         continue;
       }
       const entry = await buildCodexJsonlEntry(filePath);
-      if (entry) {
-        entries.push(entry);
-      } else {
+      if (!entry) {
         unreadable++;
+        continue;
+      }
+      const seen = bySession.get(entry.sessionId);
+      if (!seen?.sessionPath || isNewerRollout(filePath, seen.sessionPath)) {
+        bySession.set(entry.sessionId, entry);
       }
     } catch {
       unreadable++;
     }
   }
+  const entries = [...bySession.values()];
   entries.sort((a, b) => b.modified - a.modified);
   return { entries: entries.slice(0, ROW_LIMIT), unreadable };
 }
@@ -470,14 +552,20 @@ export function codexStoreDirs(options: CodexReaderOptions = {}): { dbPath: stri
 }
 
 /**
- * Write a user-chosen title into Codex's own store (`threads.title`), keyed by
- * thread id and scoped `AND archived = 0` so a stale/forged id can't rename an
- * archived (list-hidden) thread (write-vault-rename-to-store D1/D3). `name` is a
+ * Write a user-chosen title into Codex's own store, keyed by thread id and scoped
+ * `AND archived = 0` so a stale/forged id can't rename an archived (list-hidden)
+ * thread (write-vault-rename-to-store D1/D3). The column is the one the thread's
+ * history mode displays: `name` for a paginated thread, `title` for a legacy one
+ * (reconcile preserves it via `prefer_existing_explicit_title`). `name` is a
  * bound parameter; `id` is guarded by `isSafeCodexId` first. Returns true iff a
- * row was updated — false (→ overlay fallback) otherwise. DB-only: the vault reads
- * `threads.title`, which reconcile preserves via `prefer_existing_explicit_title`;
- * Codex's `session_index.jsonl` is intentionally not mirrored (see design Risk Map).
+ * row was updated — false (→ overlay fallback) otherwise. DB-only: Codex's
+ * `session_index.jsonl` is intentionally not mirrored (see design Risk Map).
  */
+const RENAME_BY_HISTORY_MODE_SQL = `UPDATE threads
+SET name = CASE WHEN history_mode = 'paginated' THEN ? ELSE name END,
+    title = CASE WHEN history_mode = 'paginated' THEN title ELSE ? END
+WHERE id = ? AND archived = 0`;
+
 export async function renameCodexThread(
   threadId: string,
   name: string,
@@ -488,7 +576,11 @@ export async function renameCodexThread(
   }
   const { dbPath } = codexDirs(options);
   const writeFn = options.writeSqliteFn ?? writeSqlite;
-  const result = await writeFn(dbPath, "UPDATE threads SET title = ? WHERE id = ? AND archived = 0", [name, threadId]);
+  let result = await writeFn(dbPath, RENAME_BY_HISTORY_MODE_SQL, [name, name, threadId]);
+  if (result.status === "write-error" && /no such column/i.test(result.error ?? "")) {
+    // A store from before history modes (migration 0040) only displays `title`.
+    result = await writeFn(dbPath, "UPDATE threads SET title = ? WHERE id = ? AND archived = 0", [name, threadId]);
+  }
   return result.status === "ok" && result.changes > 0;
 }
 
@@ -571,7 +663,7 @@ export async function lookupCodexEntry(sessionId: string, options: CodexReaderOp
   const { dbPath, sessionsDir } = codexDirs(options);
   const readSqliteFn = options.readSqliteFn ?? readPrimarySqlite;
 
-  const result = await readSqliteFn(dbPath, codexThreadByIdSql(sessionId));
+  const result = await readFirstSupported(dbPath, readSqliteFn, codexThreadByIdLadder(sessionId));
   if (result.status === "ok") {
     if (result.rows.length === 0) {
       return { status: "absent" }; // the query ran and the thread is not indexed
@@ -835,7 +927,7 @@ export function classifyCodexRolloutEvents(
   let totalTokens: number | undefined;
   // Per-message model/tokens (enhance-vault-sessions D3/D6): the model rides on
   // `turn_context` (captured as we walk), and the per-turn token usage arrives in
-  // the `token_count` event AFTER the turn's `agent_message` — so we backfill it
+  // the `token_count` event AFTER the turn's assistant message — so we backfill it
   // onto the most recent assistant item by reference.
   let currentModel: string | undefined;
   let lastAssistantItem: Extract<VaultTimelineItem, { kind: "message" }> | undefined;
@@ -871,38 +963,35 @@ export function classifyCodexRolloutEvents(
     }
 
     if (type === "event_msg") {
-      if (ptype === "user_message") {
-        const m = asString(payload.message);
-        if (m) {
-          messageCount++;
-          if (firstPrompt === undefined) {
-            firstPrompt = truncate(m);
-          }
-          latestMessage = { role: "user", text: truncate(m), timestamp: ts };
-          timeline.push({
-            kind: "message",
-            role: "user",
-            text: truncateRich(m, MAX_MESSAGE_TEXT),
-            timestamp: ts,
-            ...msgRefOf(rec),
-          });
+      const message = codexEventMessage(payload);
+      if (message?.role === "user") {
+        const m = message.text;
+        messageCount++;
+        if (firstPrompt === undefined) {
+          firstPrompt = truncate(m);
         }
-      } else if (ptype === "agent_message") {
-        const m = asString(payload.message);
-        if (m) {
-          messageCount++;
-          latestMessage = { role: "assistant", text: truncate(m), timestamp: ts };
-          const item: Extract<VaultTimelineItem, { kind: "message" }> = {
-            kind: "message",
-            role: "assistant",
-            text: normalizeRich(m),
-            timestamp: ts,
-            ...(currentModel ? { model: currentModel } : {}),
-            ...msgRefOf(rec),
-          };
-          timeline.push(item);
-          lastAssistantItem = item;
-        }
+        latestMessage = { role: "user", text: truncate(m), timestamp: ts };
+        timeline.push({
+          kind: "message",
+          role: "user",
+          text: truncateRich(m, MAX_MESSAGE_TEXT),
+          timestamp: ts,
+          ...msgRefOf(rec),
+        });
+      } else if (message) {
+        const m = message.text;
+        messageCount++;
+        latestMessage = { role: "assistant", text: truncate(m), timestamp: ts };
+        const item: Extract<VaultTimelineItem, { kind: "message" }> = {
+          kind: "message",
+          role: "assistant",
+          text: normalizeRich(m),
+          timestamp: ts,
+          ...(currentModel ? { model: currentModel } : {}),
+          ...msgRefOf(rec),
+        };
+        timeline.push(item);
+        lastAssistantItem = item;
       } else if (ptype === "token_count") {
         const info = asRecord(payload.info);
         const tot = asRecord(info?.total_token_usage);
@@ -1054,12 +1143,16 @@ async function streamCodexRecords(
 /** Find the rollout jsonl by the session uuid embedded in its filename. */
 /** `exhaustive` is false when the walk could not enter a directory for a reason
  *  that does not prove it is missing, so a null path no longer doubles as proof
- *  the rollout is not there (D4). */
+ *  the rollout is not there (D4). Names are `rollout-<ts>-<thread>[_<rollout>].jsonl[.zst]`:
+ *  a reverted thread gets a fresh rollout id after `_` and keeps its older
+ *  rollouts (rollout/src/rollout_file_name.rs), so the newest one answers. */
 async function findCodexRolloutByFilename(
   sessionId: string,
   sessionsDir: string,
 ): Promise<{ path: string | null; exhaustive: boolean }> {
-  const suffix = `-${sessionId}.jsonl`;
+  // isSafeCodexId admits no regex metacharacters.
+  const pattern = new RegExp(`-${sessionId}(?:_[A-Za-z0-9-]+)?\\.jsonl(?:\\${ZSTD_SUFFIX})?$`);
+  let best: string | null = null;
   let dirents: import("node:fs").Dirent[];
   const stack = [sessionsDir];
   let exhaustive = true;
@@ -1076,16 +1169,22 @@ async function findCodexRolloutByFilename(
       exhaustive = exhaustive && provesAbsence(err);
       continue;
     }
+    const names = new Set(dirents.map((dirent) => dirent.name));
     for (const dirent of dirents) {
       const full = path.join(dir, dirent.name);
       if (dirent.isDirectory()) {
         stack.push(full);
-      } else if (dirent.isFile() && dirent.name.endsWith(suffix)) {
-        return { path: full, exhaustive: true };
+      } else if (
+        dirent.isFile() &&
+        pattern.test(dirent.name) &&
+        isReadableRolloutName(dirent.name, names) &&
+        (best === null || isNewerRollout(full, best))
+      ) {
+        best = full;
       }
     }
   }
-  return { path: null, exhaustive };
+  return best ? { path: best, exhaustive: true } : { path: null, exhaustive };
 }
 
 /** Best-effort: the `threads` index row for one session (rollout_path + first prompt). */
@@ -1107,13 +1206,10 @@ async function readCodexThreadRowsForDetailChildren(
   dbPath: string,
   readSqliteFn: typeof readSqlite,
 ): Promise<CodexThreadRowsRead> {
-  const withCreated = await readSqliteFn(
-    dbPath,
-    `SELECT ${CODEX_THREAD_COLUMNS}, source, created_at_ms
-FROM threads
-WHERE archived = 0
-ORDER BY updated_at_ms DESC`,
-  );
+  const withCreated = await readFirstSupported(dbPath, readSqliteFn, [
+    codexThreadsSql(`, ${CODEX_NAMING_COLUMNS}, source, created_at_ms`),
+    codexThreadsSql(", source, created_at_ms"),
+  ]);
   if (withCreated.status === "ok") {
     return { status: "ok", rows: withCreated.rows, hasSource: true };
   }
@@ -1127,7 +1223,7 @@ function codexChildStubFromRow(row: Record<string, unknown>): CodexChildStub | n
   }
   const source = parseCodexSourceMeta(row.source);
   const firstMessage = asString(row.first_user_message);
-  const title = asString(row.title);
+  const title = codexThreadTitle(row);
   const timestamp =
     (parseEpochMilliseconds(row.created_at_ms) ?? 0) || (parseEpochMilliseconds(row.updated_at_ms) ?? 0);
   return {
@@ -1154,9 +1250,10 @@ async function readCodexChildJsonlMeta(
   sessionsDir: string,
   rolloutPath?: string,
 ): Promise<CodexJsonlMeta | null> {
-  if (rolloutPath && (await isResolvedPathInside(rolloutPath, sessionsDir))) {
+  const storedPath = rolloutPath ? await containedRolloutPath(rolloutPath, sessionsDir) : undefined;
+  if (storedPath) {
     try {
-      return await readCodexJsonlMeta(rolloutPath);
+      return await readCodexJsonlMeta(storedPath);
     } catch {
       // Fall back to filename lookup below.
     }
@@ -1253,8 +1350,8 @@ function codexChildTimelineItem(
  */
 /** The two payloads the timeline emits as messages (and stamps a locator on). */
 function isCodexMessageRecord(rec: Record<string, unknown>): boolean {
-  const ptype = asRecord(rec.payload)?.type;
-  return rec.type === "event_msg" && (ptype === "user_message" || ptype === "agent_message");
+  const payload = asRecord(rec.payload);
+  return rec.type === "event_msg" && !!payload && codexEventMessage(payload) !== undefined;
 }
 
 export async function readCodexMessageRecord(
@@ -1272,11 +1369,41 @@ export async function readCodexMessageRecord(
     return { ok: false, reason: "not-found" };
   }
   const target = Number(ordinal[1]);
+  if (rolloutPath.endsWith(ZSTD_SUFFIX)) {
+    return findCompressedMessageLine(rolloutPath, target, maxBytes);
+  }
   // The ordinal alone would address any line, so a stale or off-by-one locator
   // would hand back a tool call as if it were the message it names.
   return findRecordLine(rolloutPath, (rec, lineNo) => lineNo === target && isCodexMessageRecord(rec), maxBytes, {
     lineNo: target,
   });
+}
+
+/** `findRecordLine` scans raw bytes, so a compressed rollout goes through the
+ *  decompressing line stream; same verdicts, same physical line numbering. */
+async function findCompressedMessageLine(
+  filePath: string,
+  target: number,
+  maxBytes = MAX_RECORD_BYTES,
+): Promise<RecordLineResult> {
+  try {
+    for await (const { line, lineNo } of streamJsonlLines(filePath)) {
+      if (lineNo < target) {
+        continue;
+      }
+      if (Buffer.byteLength(line) > Math.max(0, Math.floor(maxBytes))) {
+        return { ok: false, reason: "too-large" };
+      }
+      const trimmed = line.trim();
+      const parsed: unknown = trimmed ? JSON.parse(trimmed) : undefined;
+      return parsed && typeof parsed === "object" && isCodexMessageRecord(parsed as Record<string, unknown>)
+        ? { ok: true, line: trimmed }
+        : { ok: false, reason: "not-found" };
+    }
+  } catch {
+    // Unreadable, undecodable or a corrupt target line: nothing to hand back.
+  }
+  return { ok: false, reason: "not-found" };
 }
 
 async function resolveCodexRolloutPath(sessionId: string, options: CodexReaderOptions): Promise<string | undefined> {
@@ -1295,10 +1422,38 @@ export async function pickRolloutPath(
   sessionId: string,
   sessionsDir: string,
 ): Promise<string | undefined> {
-  if (thread?.rolloutPath && (await isResolvedPathInside(thread.rolloutPath, sessionsDir))) {
-    return thread.rolloutPath;
+  const stored = thread?.rolloutPath ? await containedRolloutPath(thread.rolloutPath, sessionsDir) : undefined;
+  return stored ?? (await findCodexRolloutByFilename(sessionId, sessionsDir)).path ?? undefined;
+}
+
+/**
+ * A stored rollout path that resolves inside the sessions dir, swapped for its
+ * `.zst` sibling when codex has compressed it: a rollout idle for a week is
+ * compressed and the plain file deleted, while `threads.rollout_path` keeps the
+ * plain name; codex itself tries plain, then compressed
+ * (rollout/src/compression/path_metadata.rs). Without zstd in this runtime the
+ * plain path is kept, so the read fails as it always did.
+ */
+async function containedRolloutPath(rolloutPath: string, sessionsDir: string): Promise<string | undefined> {
+  if (!(await isResolvedPathInside(rolloutPath, sessionsDir))) {
+    return undefined;
   }
-  return (await findCodexRolloutByFilename(sessionId, sessionsDir)).path ?? undefined;
+  if (rolloutPath.endsWith(ZSTD_SUFFIX) || !canReadZstd() || (await isRegularFile(rolloutPath))) {
+    return rolloutPath;
+  }
+  const compressed = `${rolloutPath}${ZSTD_SUFFIX}`;
+  // Checked on its own: the sibling could be a link out of the store.
+  return (await isRegularFile(compressed)) && (await isResolvedPathInside(compressed, sessionsDir))
+    ? compressed
+    : rolloutPath;
+}
+
+async function isRegularFile(filePath: string): Promise<boolean> {
+  try {
+    return (await fs.stat(filePath)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 export async function readCodexDetail(

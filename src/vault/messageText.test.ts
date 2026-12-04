@@ -139,3 +139,27 @@ describe("extractMessageText — unparseable opencode part", () => {
     expect(extractMessageText("opencode", record)).toBeNull();
   });
 });
+
+describe("codex paginated rollouts (item_completed)", () => {
+  const user = JSON.stringify({
+    type: "event_msg",
+    payload: { type: "item_completed", item: { type: "UserMessage", content: [{ type: "text", text: "ship it" }] } },
+  });
+  const assistant = JSON.stringify({
+    type: "event_msg",
+    payload: {
+      type: "item_completed",
+      item: { type: "AgentMessage", phase: "final_answer", content: [{ type: "Text", text: "done" }] },
+    },
+  });
+
+  it("quotes a paginated UserMessage", () => {
+    expect(extractMessageText("codex", user)).toBe("ship it");
+    expect(extractMessageText("codex", assistant)).toBeNull();
+  });
+
+  it("anchors on a paginated AgentMessage only", () => {
+    expect(resolveAssistantMessageRef("codex", assistant, "#0007")).toBe("#7");
+    expect(resolveAssistantMessageRef("codex", user, "#7")).toBeNull();
+  });
+});

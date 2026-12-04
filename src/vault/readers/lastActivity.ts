@@ -12,6 +12,7 @@
 
 import * as fs from "node:fs/promises";
 import { boundedPreview } from "../preview";
+import { codexEventMessage } from "./codexMessage";
 import { extractText } from "./detail";
 import { classifyUserRecord } from "./userRecord";
 
@@ -136,8 +137,8 @@ function claudeActivity(rec: Record<string, unknown>): string | undefined {
 }
 
 /**
- * An `event_msg` whose payload is a `user_message` or `agent_message` — the same
- * rule the Codex classifier applies (`codexReader.ts` § classifyCodexRolloutEvents).
+ * An `event_msg` carrying a message in either rollout format — the same rule the
+ * Codex classifier applies (`codexMessage.ts` § codexEventMessage).
  */
 function codexActivity(rec: Record<string, unknown>): string | undefined {
   if (rec.type !== "event_msg") {
@@ -147,9 +148,5 @@ function codexActivity(rec: Record<string, unknown>): string | undefined {
   if (!payload || typeof payload !== "object") {
     return undefined;
   }
-  const { type, message } = payload as { type?: unknown; message?: unknown };
-  if (type !== "user_message" && type !== "agent_message") {
-    return undefined;
-  }
-  return typeof message === "string" ? message : undefined;
+  return codexEventMessage(payload as Record<string, unknown>)?.text;
 }

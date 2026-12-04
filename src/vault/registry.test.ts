@@ -156,6 +156,14 @@ describe("permissionChoices", () => {
     expect(choice?.args).toEqual(["-a", "on-request", "-s", "workspace-write"]);
   });
 
+  it("keeps codex's read-only choice on an approval mode the CLI still accepts", () => {
+    // codex-cli dropped `-a untrusted`; `-a` now takes only on-request and never.
+    const choices = getAgentDefinition("codex")?.permissionChoices ?? [];
+    expect(choices.find((c) => c.id === "read-only")?.args).toEqual(["-a", "on-request", "-s", "read-only"]);
+    const approvals = choices.flatMap((c) => c.args.flatMap((arg, i) => (c.args[i - 1] === "-a" ? [arg] : [])));
+    expect(approvals.every((a) => a === "on-request" || a === "never")).toBe(true);
+  });
+
   it("gives opencode none, so the dialog shows no permission control", () => {
     expect(getAgentDefinition("opencode")?.permissionChoices).toBeUndefined();
   });

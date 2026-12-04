@@ -130,7 +130,8 @@ const codex: AgentVaultDefinition = {
   // Codex splits permission over approval AND sandbox, so a choice carries both
   // and is identified by its sandbox value — the axis the entry captures (D11).
   permissionChoices: [
-    { id: "read-only", label: "Read only", args: ["-a", "untrusted", "-s", "read-only"] },
+    // `-a` takes only on-request and never since codex-cli dropped `untrusted`.
+    { id: "read-only", label: "Read only", args: ["-a", "on-request", "-s", "read-only"] },
     { id: "workspace-write", label: "Write in the workspace", args: ["-a", "on-request", "-s", "workspace-write"] },
     {
       id: "danger-full-access",

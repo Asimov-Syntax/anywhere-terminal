@@ -134,3 +134,25 @@ describe("streamJsonlLines", () => {
     await expect(collect(streamJsonlLines(dir))).rejects.toThrow();
   });
 });
+
+describe("streamJsonlLines: zstd-compressed rollouts (.zst)", () => {
+  it("decompresses a .zst file and keeps physical line numbers", async () => {
+    const zlib = await import("node:zlib");
+    const file = path.join(dir, "rollout.jsonl.zst");
+    await fsp.writeFile(file, zlib.zstdCompressSync(Buffer.from('{"a":1}\n\n{"b":2}\n')));
+    expect(await collect(streamJsonlLines(file))).toEqual([
+      { line: '{"a":1}', lineNo: 1 },
+      { line: "", lineNo: 2 },
+      { line: '{"b":2}', lineNo: 3 },
+    ]);
+  });
+
+  it("rejects, rather than hangs, on a missing .zst file", async () => {
+    await expect(collect(streamJsonlLines(path.join(dir, "gone.jsonl.zst")))).rejects.toThrow();
+  });
+
+  it("rejects on a .zst file that is not zstd", async () => {
+    const file = await fixture("bogus.jsonl.zst", '{"plain":"text"}\n');
+    await expect(collect(streamJsonlLines(file))).rejects.toThrow();
+  });
+});

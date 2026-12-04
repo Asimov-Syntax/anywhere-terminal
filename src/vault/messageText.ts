@@ -2,6 +2,7 @@
 // record, so a continue handoff quotes the untruncated message (D7).
 
 import { asRecord } from "../utils/record";
+import { codexEventMessage } from "./readers/codexMessage";
 import { classifyUserRecord } from "./readers/userRecord";
 
 /**
@@ -41,7 +42,9 @@ export function resolveAssistantMessageRef(agent: string, record: string, reques
   if (agent === "codex") {
     const payload = asRecord(rec.payload);
     const ordinal = /^#0*(\d+)$/.exec(requestedRef)?.[1];
-    return rec.type === "event_msg" && payload?.type === "agent_message" && ordinal ? `#${Number(ordinal)}` : null;
+    return rec.type === "event_msg" && payload && codexEventMessage(payload)?.role === "assistant" && ordinal
+      ? `#${Number(ordinal)}`
+      : null;
   }
   if (agent === "opencode") {
     const message = asRecord(rec.message);
@@ -68,10 +71,8 @@ function fromClaude(rec: Record<string, unknown>): string | undefined {
 
 function fromCodex(rec: Record<string, unknown>): string | undefined {
   const payload = asRecord(rec.payload);
-  if (payload?.type !== "user_message" || typeof payload.message !== "string") {
-    return undefined;
-  }
-  return payload.message;
+  const message = payload ? codexEventMessage(payload) : undefined;
+  return message?.role === "user" ? message.text : undefined;
 }
 
 function fromOpenCode(rec: Record<string, unknown>): string | undefined {
