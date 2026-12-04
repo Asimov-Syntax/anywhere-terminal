@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "target": {
+    "kind": "change",
+    "id": "adapt-opencode-launch-to-v2"
+  },
+  "sessions": [
+    {
+      "sessionId": "cc51e94d-1c6d-4373-9547-843bbbb2c0d4",
+      "runtime": "claude",
+      "author": "huybuidac@gmail.com",
+      "attachedAt": 1796397516815,
+      "accounting": 2,
+      "windows": [
+        {
+          "from": 1796397516815,
+          "to": null
+        }
+      ],
+      "phases": [
+        {
+          "phase": "plan",
+          "from": 1796397516815
+        }
+      ],
+      "firstAt": 1796397516815,
+      "lastAt": 1796398537522,
+      "buckets": [
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-master",
+          "model": "gpt-5.6-sol",
+          "messages": 34,
+          "inputTokens": 148443,
+          "outputTokens": 24450,
+          "reasoningTokens": 11905,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 3320192,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-performance",
+          "model": "gpt-6-luna",
+          "messages": 7,
+          "inputTokens": 37824,
+          "outputTokens": 1821,
+          "reasoningTokens": 0,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 143616,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "main",
+          "model": "claude-opus-5-5",
+          "messages": 16,
+          "inputTokens": 34,
+          "outputTokens": 18321,
+          "reasoningTokens": 5130,
+          "cacheWriteTokens": 325277,
+          "cacheReadTokens": 4410482,
+          "extra": {
+            "cacheWrite5mTokens": 325277,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-contracts",
+          "model": "gpt-6-sol",
+          "messages": 17,
+          "inputTokens": 116599,
+          "outputTokens": 6027,
+          "reasoningTokens": 1249,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 534528,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-logic",
+          "model": "gpt-5.6-sol",
+          "messages": 11,
+          "inputTokens": 108402,
+          "outputTokens": 9957,
+          "reasoningTokens": 3796,
+          "cacheWriteTokens": 0,
+          "cacheReadTokens": 307200,
+          "extra": {
+            "cacheWrite5mTokens": 0,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        },
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "asm-review-data-security",
+          "model": "claude-sonnet-5-5",
+          "messages": 13,
+          "inputTokens": 24,
+          "outputTokens": 10542,
+          "reasoningTokens": 4016,
+          "cacheWriteTokens": 82858,
+          "cacheReadTokens": 404521,
+          "extra": {
+            "cacheWrite5mTokens": 82858,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        }
+      ]
+    }
+  ]
+}
