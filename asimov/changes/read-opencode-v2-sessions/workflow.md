@@ -12,8 +12,8 @@
 
 ## Implement
 
-- [ ] All tasks done (`tasks.md`)
-- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [x] All tasks done (`tasks.md`)
+- [x] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
 - [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
 - [ ] Gate: implementation approved
 - [ ] Design sync complete _(`[-]` + reason when no shared design changed)_
@@ -38,6 +38,8 @@ Shipped state: supported users hold 1.x-only stores (this machine: 2447 sessions
 Real-dependency: task 1_4 — real local opencode.db (1.x only). The 2.x paths are verified against a fixture built from opencode a0a2acde0 DDL; there is no real 2.x store until a V2 binary is installed (open).
 Knowledge candidate: OpenCode 2 keeps 1.x session rows after its one-time copy into session_v2, with the same ids | Surprise: a reader of either table alone shows a frozen or a duplicated list | Evidence: opencode:packages/core/src/database/v1-migration.bun.ts#L611-L684 | Consumer: plan | Action: any OpenCode store reader must pick one copy per id (2.x unless 1.x is strictly newer).
 Planned at: 16ceff24
+Verify gate (2026-12-04, HEAD 575b2d40): check-types exit 0; biome check src exit 0 (7 pre-existing warnings, none in changed files); test:unit exit 0 — 369 files / 8430 tests passed, 2 skipped (opencodeReader.installed and one pre-existing skip). Real-dependency task 1_4 ran against the real store (OPENCODE_REAL_DB=1) and passed.
+Witnesses: none — design.md has no obligation ledger and docs/DESIGN.md has no Cross-Cutting Invariants registry.
 Build drift (2026-12-04): HEAD d07cb741 vs planned 16ceff24 — the intervening commits (adapt-opencode-launch-to-v2) touch launch/agentHooks files only, not the reader; no material drift.
 Deviation (1_1): the list first probes `sqlite_master` for `session`/`session_v2`, because a fresh 2.x store has no 1.x `session` table and the 1.x query would fail there. The inherited list stub in opencodeReader.test.ts answers that probe as a 1.x store.
 Deviation (2_1): the 2.x detail adapts 2.x rows into the 1.x row shape and reuses `mapOpencodeRows` unchanged (one timeline mapper and correlation rule for both stores, D3). `opencodeToolLabel` also reads 2.x's `path` argument and the `shell` tool (opencode a0a2acde0 core/src/tool/plugin/{read,edit,write}.ts `path`, shell.ts `name = "shell"`). 2.x edit metadata carries `files`, not a `diff` string, so 2.x edits show no diff stat.
