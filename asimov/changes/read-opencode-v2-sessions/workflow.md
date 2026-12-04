@@ -39,4 +39,5 @@ Knowledge candidate: OpenCode 2 keeps 1.x session rows after its one-time copy i
 Planned at: 16ceff24
 Build drift (2026-12-04): HEAD d07cb741 vs planned 16ceff24 — the intervening commits (adapt-opencode-launch-to-v2) touch launch/agentHooks files only, not the reader; no material drift.
 Deviation (1_1): the list first probes `sqlite_master` for `session`/`session_v2`, because a fresh 2.x store has no 1.x `session` table and the 1.x query would fail there. The inherited list stub in opencodeReader.test.ts answers that probe as a 1.x store.
+Shipped state (1_3): `session.time_archived` is in the first 1.x SQLite migration (opencode 6d95f0d14, migration/20260127222353_familiar_lady_ursula/migration.sql:59), so every 1.x store has it; the archive filter needs no column probe.
 Knowledge candidate: A fresh OpenCode 2.x store has no 1.x `session` table; only a migrated one keeps it | Surprise: a reader assuming `session` always exists fails with "no such table" on a 2.x-only install | Evidence: opencode:packages/core/src/database/v1-migration.bun.ts#hasLegacySessions | Consumer: plan | Action: probe sqlite_master for each store table before querying it.

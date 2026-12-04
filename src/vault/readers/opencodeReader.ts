@@ -80,7 +80,7 @@ const OPENCODE_SESSION_SELECT = `SELECT s.id, s.title, s.directory, s.time_updat
 FROM session s`;
 
 const OPENCODE_SESSION_SQL = `${OPENCODE_SESSION_SELECT}
-WHERE s.parent_id IS NULL OR s.parent_id = ''
+WHERE (s.parent_id IS NULL OR s.parent_id = '') AND s.time_archived IS NULL
 ORDER BY s.time_updated DESC
 LIMIT ${ROW_LIMIT}`;
 
@@ -91,16 +91,18 @@ LIMIT ${ROW_LIMIT}`;
 function openCodeListSql(tables: { v1: boolean }): string {
   // One entry per id (design.md D1): the 2.x copy unless the 1.x copy is strictly
   // newer. Each branch excludes what the other serves, so the merge is disjoint.
+  // The exclusions ignore archiving, so an archived 2.x copy never lets its stale
+  // 1.x copy back into the list.
   const v2Served = tables.v1
     ? "\n  AND NOT EXISTS (SELECT 1 FROM session o WHERE o.id = v.id AND o.time_updated > v.time_updated)"
     : "";
   const v2 = `SELECT * FROM (${V2_SESSION_SELECT}
-WHERE (v.parent_id IS NULL OR v.parent_id = '')${v2Served}
+WHERE (v.parent_id IS NULL OR v.parent_id = '') AND v.time_archived IS NULL${v2Served}
 ORDER BY v.time_updated DESC LIMIT ${ROW_LIMIT})`;
   const v1 = `SELECT * FROM (SELECT 'v1' AS store, s.id, s.title, s.directory, s.time_updated, NULL AS agent, NULL AS model,
   ${V1_SESSION_SUBQUERIES}
 FROM session s
-WHERE (s.parent_id IS NULL OR s.parent_id = '')
+WHERE (s.parent_id IS NULL OR s.parent_id = '') AND s.time_archived IS NULL
   AND NOT EXISTS (SELECT 1 FROM session_v2 w WHERE w.id = s.id AND w.time_updated >= s.time_updated)
 ORDER BY s.time_updated DESC LIMIT ${ROW_LIMIT})`;
   return `SELECT * FROM (${tables.v1 ? `${v2}\nUNION ALL\n${v1}` : v2})

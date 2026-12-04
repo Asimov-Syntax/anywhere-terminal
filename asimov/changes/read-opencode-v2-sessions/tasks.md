@@ -16,7 +16,7 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.dedupe.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.dedupe.test.ts`.
 
-- [ ] 1_3 Hide archived sessions
+- [x] 1_3 Hide archived sessions — verified: pnpm exec vitest run src/vault/readers/opencodeReader.archived.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers exit 0
   - **Deps**: 1_2
   - **Refs**: specs/agent-session-index/spec.md#archived-opencode-sessions-are-not-listed, design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer
   - **Acceptance**:
