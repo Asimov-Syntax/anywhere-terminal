@@ -24,7 +24,7 @@ export type SessionStoreFormat = "jsonl" | "sqlite" | "metadata-json";
  *   6. add `.vault-badge--<id>` / `.vault-row-dot--<id>` / `.vault-preview--<id>`
  *      accent CSS — the ONLY step no type can check, because it is CSS.
  */
-export const VAULT_AGENT_IDS = ["claude", "codex", "opencode", "cursor"] as const;
+export const VAULT_AGENT_IDS = ["claude", "codex", "opencode", "cursor", "antigravity"] as const;
 export type VaultAgentId = (typeof VAULT_AGENT_IDS)[number];
 
 /**
@@ -41,6 +41,7 @@ export const AGENT_USES_CTRL_V = {
   codex: true,
   opencode: true,
   cursor: false,
+  antigravity: false,
 } satisfies Record<VaultAgentId, boolean>;
 
 /**

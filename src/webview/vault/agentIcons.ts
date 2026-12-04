@@ -54,6 +54,11 @@ const CURSOR_SVG =
   '<path d="M12 1 22 6.5v11L12 23 2 17.5v-11L12 1Zm0 3.1L5 8v8l7 3.9 7-3.9V8l-7-3.9Zm0 2.4 4.8 2.7L12 17.5 7.2 9.2 12 6.5Z"/>' +
   "</svg>";
 
+const ANTIGRAVITY_SVG =
+  '<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+  '<path d="M12 2L3 21h3.8l2.1-4.8h6.2L17.2 21H21L12 2Zm-1.7 10.8L12 8.7l1.7 4.1h-3.4Z"/>' +
+  "</svg>";
+
 /**
  * Closed map: agent id → its real brand icon + accent + label. The only SVG
  * source. `satisfies Record<VaultAgentId, AgentIcon>` makes omitting an agent a
@@ -66,6 +71,7 @@ export const AGENT_ICONS: Record<string, AgentIcon> = {
   codex: { svg: CODEX_SVG, accent: "codex", displayName: "Codex" },
   opencode: { svg: OPENCODE_SVG, accent: "opencode", displayName: "OpenCode" },
   cursor: { svg: CURSOR_SVG, accent: "cursor", displayName: "Cursor Agent" },
+  antigravity: { svg: ANTIGRAVITY_SVG, accent: "antigravity", displayName: "Antigravity" },
 } satisfies Record<VaultAgentId, AgentIcon>;
 
 export function getAgentIcon(agentId: string): AgentIcon | undefined {

@@ -12,7 +12,7 @@ describe("AGENT_USES_CTRL_V completeness", () => {
     // incomplete one is rejected. This line compiles as an error on purpose —
     // if the record stops being required, `@ts-expect-error` goes unused and
     // the type check fails, which is the alarm.
-    // @ts-expect-error — `cursor` omitted.
+    // @ts-expect-error — `cursor` and `antigravity` omitted.
     const incomplete = { claude: false, codex: true, opencode: true } satisfies Record<VaultAgentId, boolean>;
     expect(incomplete).toBeTruthy();
   });

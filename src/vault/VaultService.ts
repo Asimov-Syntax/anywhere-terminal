@@ -13,6 +13,14 @@ import {
   type VaultListCacheFileV1,
   type VaultRefreshHint,
 } from "./cacheTypes";
+import {
+  antigravityStoreDirs,
+  lookupAntigravityEntry,
+  readAntigravityDetail,
+  readAntigravityMessageRecord,
+  readAntigravitySessions,
+  resolveAntigravitySessionWatchPaths,
+} from "./readers/antigravityReader";
 import { claudeRoots, resolveClaudeSessionPath } from "./readers/claudePaths";
 import {
   lookupClaudeEntry,
@@ -256,6 +264,27 @@ const defaultAdapters = {
     detail: (sessionId, limit) => readCursorDetail(sessionId, limit),
     entry: (sessionId) => lookupCursorEntry(sessionId),
     record: (sessionId, msgRef) => readCursorMessageRecord(sessionId, msgRef),
+  },
+  antigravity: {
+    list: (prev) => readAntigravitySessions({}, prev),
+    detail: (sessionId, limit) => readAntigravityDetail(sessionId, {}, limit),
+    entry: (sessionId) => lookupAntigravityEntry(sessionId),
+    record: (sessionId, msgRef) => readAntigravityMessageRecord(sessionId, msgRef),
+    storeWatchTargets: () => {
+      const { cliDbPath, ideDbPath } = antigravityStoreDirs();
+      const live: Array<"create" | "change" | "delete"> = ["create", "change", "delete"];
+      return [
+        { baseDir: path.dirname(cliDbPath), glob: `${path.basename(cliDbPath)}*`, events: live, agent: "antigravity" },
+        { baseDir: path.dirname(ideDbPath), glob: `${path.basename(ideDbPath)}*`, events: live, agent: "antigravity" },
+      ];
+    },
+    sessionWatchTargets: async (sessionId) => {
+      const paths = await resolveAntigravitySessionWatchPaths(sessionId);
+      return paths.map((sourcePath) => ({
+        baseDir: path.dirname(sourcePath),
+        glob: sourcePath.endsWith(".db") ? `${path.basename(sourcePath)}*` : path.basename(sourcePath),
+      }));
+    },
   },
 } satisfies Record<VaultAgentId, VaultAgentAdapter>;
 

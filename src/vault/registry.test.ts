@@ -18,10 +18,10 @@ function staticTokens(t: CommandTemplate): string[] {
 }
 
 describe("AGENT_REGISTRY", () => {
-  it("ships records for claude, codex, opencode, and cursor", () => {
-    expect(Object.keys(AGENT_REGISTRY).sort()).toEqual(["claude", "codex", "cursor", "opencode"]);
+  it("ships records for claude, codex, opencode, cursor, and antigravity", () => {
+    expect(Object.keys(AGENT_REGISTRY).sort()).toEqual(["antigravity", "claude", "codex", "cursor", "opencode"]);
     // AGENT_DEFINITIONS is derived from VAULT_AGENT_IDS, so this pins the single source and its order.
-    expect(AGENT_DEFINITIONS.map((d) => d.id)).toEqual(["claude", "codex", "opencode", "cursor"]);
+    expect(AGENT_DEFINITIONS.map((d) => d.id)).toEqual(["claude", "codex", "opencode", "cursor", "antigravity"]);
   });
 
   it("each record's id equals its registry key (W2 — satisfies checks keys, not id===key)", () => {
@@ -99,6 +99,13 @@ describe("AGENT_REGISTRY", () => {
     expect(cursor?.resumeCommand).toEqual({ executable: "{{executable}}", args: ["--resume", "{{sessionId}}"] });
   });
 
+  it("antigravity uses agy with --resume and --prompt-interactive for interactive continuation", () => {
+    const agy = getAgentDefinition("antigravity");
+    expect(agy?.detect).toEqual({ executable: "agy" });
+    expect(staticTokens(agy?.resumeCommand as CommandTemplate)).toEqual(["--resume", "{{sessionId}}"]);
+    expect(staticTokens(agy?.continueCommand as CommandTemplate)).toEqual(["--prompt-interactive", "{{prompt}}"]);
+  });
+
   it("getAgentDefinition returns undefined for unknown agents", () => {
     expect(getAgentDefinition("nope")).toBeUndefined();
   });
@@ -111,6 +118,8 @@ describe("agentKindForExecutable", () => {
     expect(agentKindForExecutable("opencode")).toBe("opencode");
     expect(agentKindForExecutable("agent")).toBe("cursor");
     expect(agentKindForExecutable("cursor-agent")).toBe("cursor");
+    expect(agentKindForExecutable("agy")).toBe("antigravity");
+    expect(agentKindForExecutable("antigravity")).toBe("antigravity");
   });
 
   it("strips directories and platform suffixes", () => {
@@ -175,7 +184,7 @@ describe("detectLaunchTargets — continue", () => {
       return { stdout: "1.0.0", stderr: "" };
     });
     const targets = await detectLaunchTargets("continue", { exec });
-    expect(targets.map((t) => t.agent)).toEqual(["claude", "codex", "cursor"]);
+    expect(targets.map((t) => t.agent)).toEqual(["claude", "codex", "cursor", "antigravity"]);
     expect(targets[0]).toMatchObject({ displayName: "Claude Code" });
     expect(targets[0].permissionChoices.length).toBeGreaterThan(0);
   });
@@ -192,7 +201,7 @@ describe("detectLaunchTargets — continue", () => {
     });
 
     const targets = await detectLaunchTargets("continue", { exec });
-    expect(targets.map((target) => target.agent)).toEqual(["claude", "codex", "opencode"]);
+    expect(targets.map((target) => target.agent)).toEqual(["claude", "codex", "opencode", "antigravity"]);
   });
 
   it("reports nothing rather than throwing when no agent is installed", async () => {
@@ -222,12 +231,13 @@ describe("start capability", () => {
     }
   });
 
-  it("opencode seeds through --prompt; claude, codex and cursor seed positionally", () => {
+  it("opencode and antigravity seed through flags; claude, codex and cursor seed positionally", () => {
     const flagOf = (id: string): string | undefined => {
       const part = getAgentDefinition(id)?.startCommand?.args.find((a) => typeof a === "object" && "prompt" in a);
       return part && typeof part === "object" && "prompt" in part ? part.flag : undefined;
     };
     expect(flagOf("opencode")).toBe("--prompt");
+    expect(flagOf("antigravity")).toBe("--prompt-interactive");
     expect(flagOf("claude")).toBeUndefined();
     expect(flagOf("codex")).toBeUndefined();
     expect(flagOf("cursor")).toBeUndefined();
@@ -244,7 +254,7 @@ describe("detectLaunchTargets", () => {
 
   it("answers the start capability with start-capable installed agents", async () => {
     const targets = await detectLaunchTargets("start", { exec: installed });
-    expect(targets.map((t) => t.agent)).toEqual(["claude", "codex", "opencode", "cursor"]);
+    expect(targets.map((t) => t.agent)).toEqual(["claude", "codex", "opencode", "cursor", "antigravity"]);
   });
 
   it("reports whether each target can be seeded, derived from its own template", async () => {

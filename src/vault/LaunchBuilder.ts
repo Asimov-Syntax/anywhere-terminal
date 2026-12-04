@@ -99,12 +99,28 @@ function expandArgs(
   return args;
 }
 
+function isAntigravityCliResumableEntry(entry: VaultSessionEntry): boolean {
+  return (
+    entry.agent === "antigravity" &&
+    entry.source !== "ide" &&
+    entry.canResume !== false &&
+    !entry.sessionId.startsWith("ide:") &&
+    entry.id === `antigravity:${entry.sessionId}`
+  );
+}
+
 function assertLaunchCapability(entry: VaultSessionEntry, mode: LaunchMode): void {
   if (mode === "continue") {
     return;
   }
   if (entry.agent === "cursor") {
     if (!isCursorCliResumableEntry(entry)) {
+      throw new VaultLaunchError(`Resume is not supported for ${entry.id}`, "resume-unsupported");
+    }
+    return;
+  }
+  if (entry.agent === "antigravity") {
+    if (!isAntigravityCliResumableEntry(entry)) {
       throw new VaultLaunchError(`Resume is not supported for ${entry.id}`, "resume-unsupported");
     }
     return;
