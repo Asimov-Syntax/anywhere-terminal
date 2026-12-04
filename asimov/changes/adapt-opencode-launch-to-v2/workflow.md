@@ -15,8 +15,8 @@
 - [x] All tasks done (`tasks.md`)
 - [x] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
 - [x] Review done _(round 1 BLOCK → fixed; round 2 APPROVE at 945acc0f, .reviews/round-2.md)_
-- [ ] Gate: implementation approved
-- [ ] Design sync complete _(`[-]` + reason when no shared design changed)_
+- [x] Gate: implementation approved
+- [-] Design sync complete — no shared DESIGN.md contract changed; the OpenCode config-dir behaviour lives in specs/agent-hook-identity (applied at archive)
 
 ## Archive
 
