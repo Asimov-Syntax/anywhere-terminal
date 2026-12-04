@@ -58,7 +58,7 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2inline.test.ts
   - **Plan**: `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2inline.test.ts`.
 
-- [ ] 2_3 Embed 2.x subagent children
+- [x] 2_3 Embed 2.x subagent children — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2children.test.ts && pnpm exec biome check src/vault/readers/opencodeReader.v2children.test.ts exit 0
   - **Deps**: 2_2
   - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d2-mapping-a-2-x-session-row-to-an-entry
   - **Acceptance**:
