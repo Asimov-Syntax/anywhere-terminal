@@ -9,6 +9,7 @@
 
 import { resolveAgentExecutable } from "../cursor/CursorExecutableResolver";
 import { cursorSwitchedToGrokHint } from "../cursor/cursorGrokSwitch";
+import type { OpenCodeGeneration } from "../opencode/generation";
 import { posixShellQuote } from "../utils/posixShellQuote";
 import { readsAsFlag } from "../utils/readsAsFlag";
 import { isAntigravityCliResumableEntry } from "./antigravityCapabilities";
@@ -122,6 +123,10 @@ function assertLaunchCapability(entry: VaultSessionEntry, mode: LaunchMode): voi
   }
 }
 
+function resumeTemplate(def: AgentVaultDefinition, generation: OpenCodeGeneration | undefined): CommandTemplate {
+  return (generation === "v2" ? def.v2Commands?.resumeCommand : undefined) ?? def.resumeCommand;
+}
+
 function resolveTemplateExecutable(template: CommandTemplate, executable?: string): string {
   if (!template.executable.includes("{{executable}}")) {
     return template.executable;
@@ -154,13 +159,14 @@ function shellQuoteArg(arg: string): string {
 export async function buildResumeCommandString(
   entry: VaultSessionEntry,
   hostEnv: Record<string, string | undefined> = {},
+  generation?: OpenCodeGeneration,
 ): Promise<string> {
   const def = getAgentDefinition(entry.agent);
   if (!def) {
     throw new VaultLaunchError(`Unknown agent: ${entry.agent}`, "unknown-agent");
   }
   assertLaunchCapability(entry, "resume");
-  const template = def.resumeCommand;
+  const template = resumeTemplate(def, generation);
   const resolvedExecutable = await resolveLaunchExecutable(entry, "resume");
   const executable = resolveTemplateExecutable(template, resolvedExecutable);
   const args = expandArgs(template, entry, executable, "", await resolveContextTag(entry, hostEnv));
@@ -339,13 +345,14 @@ function buildContinue(
   target: ContinuationTarget | undefined,
   resolvedExecutable: string | undefined,
   contextTag: string | undefined,
+  generation: OpenCodeGeneration | undefined,
 ): LaunchSpec {
   const agent = target?.agent ?? entry.agent;
   const def = getAgentDefinition(agent);
   if (!def?.continueCommand) {
     throw new VaultLaunchError(`Unknown agent: ${agent}`, "unknown-agent");
   }
-  const continueCommand = def.continueCommand;
+  const continueCommand = (generation === "v2" ? def.v2Commands?.continueCommand : undefined) ?? def.continueCommand;
   if (!prompt?.trim()) {
     throw new VaultLaunchError("Continue needs a prompt", "no-prompt");
   }
@@ -379,6 +386,7 @@ export function build(
   resolvedExecutable?: string,
   contextTag?: string,
   cwd?: string,
+  generation?: OpenCodeGeneration,
 ): LaunchSpec {
   const def = getAgentDefinition(entry.agent);
   if (!def) {
@@ -388,10 +396,10 @@ export function build(
   // `continue` is the one mode whose values come from the CALL, not the entry: the
   // host composed the prompt (D7) and the reader chose the agent and posture (D11).
   if (mode === "continue") {
-    const spec = buildContinue(entry, hostEnv, prompt, target, resolvedExecutable, contextTag);
+    const spec = buildContinue(entry, hostEnv, prompt, target, resolvedExecutable, contextTag, generation);
     return cwd === undefined ? spec : { ...spec, cwd };
   }
-  const template = def.resumeCommand;
+  const template = resumeTemplate(def, generation);
 
   const env = def.id === "claude" ? buildClaudeEnv(def, entry.flags.configDir, hostEnv) : {};
   const executable = resolveTemplateExecutable(template, resolvedExecutable);

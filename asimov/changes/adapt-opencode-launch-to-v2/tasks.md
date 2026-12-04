@@ -18,7 +18,7 @@
 
 ## 2. Vault launch forms
 
-- [ ] 2_1 Launch OpenCode 2 sessions with the V2 command forms
+- [x] 2_1 Launch OpenCode 2 sessions with the V2 command forms — verified: pnpm exec vitest run src/vault/LaunchBuilder.opencodeGeneration.test.ts && pnpm run check-types && pnpm exec biome check src/vault src/opencode exit 0
   - **Deps**: 1_1
   - **Refs**: specs/agent-vault-registry/spec.md#opencode-launch-templates, design.md#d2-v2-launch-forms-are-registry-data-selected-by-generation
   - **Acceptance**:

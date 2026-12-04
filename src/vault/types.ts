@@ -169,6 +169,9 @@ export interface AgentVaultDefinition {
    * target rather than offered and failing at spawn.
    */
   startCommand?: CommandTemplate;
+  /** OpenCode 2.x forms, used instead when the installed CLI reports 2.x
+   *  (adapt-opencode-launch-to-v2 D2). */
+  v2Commands?: { resumeCommand: CommandTemplate; continueCommand?: CommandTemplate };
   /** MVP: always launch in the session's recorded cwd. */
   cwdPolicy: "preserve";
   /** Env var names propagated to the spawned process (claude auth/config). */

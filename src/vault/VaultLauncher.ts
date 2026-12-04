@@ -7,6 +7,7 @@
 // the argv from LaunchBuilder). It does NOT spawn — the provider owns the
 // createSession call + the `tabCreated` post so the terminal becomes visible (D5).
 
+import { type OpenCodeGeneration, openCodeGeneration } from "../opencode/generation";
 import { isAntigravityCliResumableEntry } from "./antigravityCapabilities";
 import { isCursorCliResumableEntry } from "./cursorCapabilities";
 import {
@@ -45,7 +46,13 @@ export class VaultLauncher {
   constructor(
     private readonly vaultService: VaultService,
     private readonly hostEnv: Record<string, string | undefined> = process.env,
+    private readonly probeOpenCode: () => Promise<OpenCodeGeneration> = () => openCodeGeneration.probe(),
   ) {}
+
+  /** Only an OpenCode launch pays for the probe (adapt-opencode-launch-to-v2 D2). */
+  private async generationFor(agent: string): Promise<OpenCodeGeneration | undefined> {
+    return agent === "opencode" ? this.probeOpenCode() : undefined;
+  }
 
   async resolve(
     entryId: string,
@@ -61,7 +68,8 @@ export class VaultLauncher {
       this.hostEnv,
       mode === "continue" ? (target?.agent ?? entry.agent) : undefined,
     );
-    const spec = build(entry, mode, this.hostEnv, prompt, target, executable, contextTag, cwd);
+    const generation = await this.generationFor(mode === "continue" ? (target?.agent ?? entry.agent) : entry.agent);
+    const spec = build(entry, mode, this.hostEnv, prompt, target, executable, contextTag, cwd, generation);
     // Spawn the agent CLI directly as the terminal's process (PTY root). This is
     // killed cleanly on window reload; on exit, the session manager respawns a
     // shell in the same tab so the user keeps an input prompt (see
@@ -110,7 +118,7 @@ export class VaultLauncher {
    *  would refuse to run (spec: Cursor explicit Resume identity proof). */
   async buildResumeCommand(entryId: string): Promise<string> {
     const entry = await this.resolveLaunchable(entryId, "resume");
-    return buildResumeCommandString(entry, this.hostEnv);
+    return buildResumeCommandString(entry, this.hostEnv, await this.generationFor(entry.agent));
   }
 
   /** Resolve an entry and settle every host-side gate that must precede an

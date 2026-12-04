@@ -170,6 +170,12 @@ const opencode: AgentVaultDefinition = {
     executable: "opencode",
     args: [{ prompt: true, flag: "--prompt" }],
   },
+  // 2.x's root command rejects -m/--agent; a resumed 2.x session keeps the
+  // model and agent it stores itself.
+  v2Commands: {
+    resumeCommand: { executable: "opencode", args: ["--session", "{{sessionId}}"] },
+    continueCommand: { executable: "opencode", args: ["--prompt", "{{prompt}}"] },
+  },
   cwdPolicy: "preserve",
 };
 
