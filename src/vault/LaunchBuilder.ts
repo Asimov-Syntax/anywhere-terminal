@@ -8,6 +8,7 @@
 // session files; AT never parses the resumed transcript.
 
 import { resolveAgentExecutable } from "../cursor/CursorExecutableResolver";
+import { cursorSwitchedToGrokHint } from "../cursor/cursorGrokSwitch";
 import { posixShellQuote } from "../utils/posixShellQuote";
 import { readsAsFlag } from "../utils/readsAsFlag";
 import { isAntigravityCliResumableEntry } from "./antigravityCapabilities";
@@ -322,7 +323,11 @@ export async function resolveProbedExecutable(
   }
   const executable = await resolveAgentExecutable(def);
   if (!executable) {
-    throw new VaultLaunchError(`No executable found for ${def.displayName}`, "executable-not-found");
+    const hint = def.id === "cursor" ? await cursorSwitchedToGrokHint() : undefined;
+    throw new VaultLaunchError(
+      hint ? `No executable found for ${def.displayName}. ${hint}` : `No executable found for ${def.displayName}`,
+      "executable-not-found",
+    );
   }
   return executable;
 }
