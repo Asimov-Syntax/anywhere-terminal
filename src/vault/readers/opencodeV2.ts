@@ -142,6 +142,10 @@ function v1Part(content: Record<string, unknown>): Record<string, unknown> | und
   }
 }
 
+function inlineContent(raw: unknown): Record<string, unknown>[] {
+  return Array.isArray(raw) ? raw.map((c) => asRecord(c)).filter((c): c is Record<string, unknown> => !!c) : [];
+}
+
 /**
  * 2.x message and part rows as the 1.x rows `mapOpencodeRows` reads, so both
  * stores share one timeline mapper and its correlation rules (design.md D3).
@@ -199,7 +203,11 @@ export function v2DetailRows(
         tokens: m.data.tokens,
       },
     });
-    const content = (stored.get(m.id) ?? []).sort((x, y) => x.ordinal - y.ordinal);
+    // Rows written before parts moved to `session_part` keep them inline.
+    const rows = stored.get(m.id);
+    const content = rows?.length
+      ? rows.sort((x, y) => x.ordinal - y.ordinal)
+      : inlineContent(m.data.content).map((data) => ({ timeCreated: m.timeCreated, data }));
     for (const c of content) {
       const data = v1Part(c.data);
       if (data) {

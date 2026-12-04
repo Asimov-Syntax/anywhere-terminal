@@ -50,7 +50,7 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2detail.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2detail.test.ts`, `src/vault/readers/opencodeReader.detail.test.ts` (its snapshot shim answers the new table probe as a 1.x store).
 
-- [ ] 2_2 Read legacy inline assistant content
+- [x] 2_2 Read legacy inline assistant content — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2inline.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers && pnpm exec vitest run src/vault/readers/opencodeReader.v2detail.test.ts exit 0
   - **Deps**: 2_1
   - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d3-reading-2-x-detail-and-message-records
   - **Acceptance**:
