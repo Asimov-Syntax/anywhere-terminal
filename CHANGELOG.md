@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-04
+
+### Added
+
+- **Antigravity sessions in the Vault.** Antigravity CLI and IDE conversations are listed and previewed alongside the other agents. CLI sessions can be resumed; IDE conversations are shown as read-only.
+- **Claude Code's Auto and Don't ask permission modes.** Starting or continuing a Claude session now offers both modes, so a session that ran in Auto continues in Auto instead of falling back to Ask for permission.
+
+### Fixed
+
+- **Codex sessions from codex-cli 0.153 and later show their messages again.** Vault previews, last activity and Continue read the current rollout format, which no longer records the older message events.
+- **Codex sessions older than a week open again.** Rollouts that Codex compresses to `.jsonl.zst` are read directly.
+- **Codex "Read only" launches start again.** codex-cli removed the `untrusted` approval value; the choice now passes `on-request` with a read-only sandbox, and resume forwards only approval values Codex accepts.
+- **Codex names and permissions match Codex.** Thread names renamed in Codex are shown, renames from the Vault are visible in Codex, full-access sessions resume with full access, and attached forks no longer appear as separate sessions.
+- **Restored Cursor panes no longer start Grok Build.** When Cursor's updater switches `agent` and `cursor-agent` to Grok Build, a pane restored after reload is checked first and opens a normal shell instead of running Grok under the Cursor label. Launching Cursor in that state explains the switch and how to switch back.
+- **The Vault keeps the source badge visible on long session titles.**
+
 ## [0.20.0] — 2026-12-01
 
 ### Added
