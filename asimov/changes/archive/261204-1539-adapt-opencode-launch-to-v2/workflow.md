@@ -20,8 +20,8 @@
 
 ## Archive
 
-- [ ] Apply deltas: `bun run asm change apply`
-- [ ] Archive change: `bun run asm change archive`
+- [x] Apply deltas: `bun run asm change apply`
+- [x] Archive change: `bun run asm change archive`
 
 > Commit everything after archive. No box: `archive` ticks its own before the commit exists, and a tick is evidence — git history is the record here.
 
@@ -43,3 +43,4 @@ Witnesses: none — no obligation ledger in design.md, and no DESIGN.md cross-cu
 Review handback: round-1 F001 accepted within D1; F002 split — D3 changed (install warms the probe instead of awaiting it), proposal Must-not narrowed to spawn-time env and activation, D2 states the bounded launch wait (rebuttal goes to re-review); budget unchanged; parent/child IDs none. The user confirmed this revision in triage on 2026-12-04.
 Verify gate re-run after round-1 fixes (2026-12-04, 9aafc3fe): check-types exit 0; `pnpm exec biome check src` exit 0 (7 pre-existing warnings, none in changed files); `pnpm run test:unit` exit 0 — 359 files passed, 1 skipped (opt-in installed probe), 8396 tests passed; real probe against opencode 1.19.6 exit 0. Tasks 1_1, 3_1 and 3_2 were stale after the fix edits, so their Verify files were re-run on this tree: generation.test.ts, opencodeConfigDir.generation.test.ts, opencodeConfigDir.refresh.test.ts exit 0.
 Review round 1: `asm review rework F001` refused ("unresolved test scope", because the witness is a `bun -e` command rather than a test path), so F001 goes to re-review along with the F002 rebuttal.
+Knowledge approval: OpenCode 2 OPENCODE_CONFIG_DIR replacement candidate (user, 2026-12-04)

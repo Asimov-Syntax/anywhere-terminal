@@ -1,0 +1,23 @@
+{
+  "rounds": [
+    {
+      "round": 1,
+      "mode": "discovery",
+      "blocking": 2,
+      "verdict": "BLOCK",
+      "at": 1796398051952,
+      "elapsedMs": 298816,
+      "specialists": 4
+    },
+    {
+      "round": 2,
+      "mode": "discovery",
+      "blocking": 0,
+      "verdict": "APPROVE",
+      "at": 1796398530808,
+      "elapsedMs": 152010,
+      "specialists": 3
+    }
+  ],
+  "overrides": []
+}
