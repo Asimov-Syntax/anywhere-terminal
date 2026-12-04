@@ -15,30 +15,38 @@
         {
           "from": 1796396763137,
           "to": 1796397249442
+        },
+        {
+          "from": 1796400139913,
+          "to": null
         }
       ],
       "phases": [
         {
           "phase": "plan",
           "from": 1796396763137
+        },
+        {
+          "phase": "build",
+          "from": 1796400195732
         }
       ],
       "firstAt": 1796396763137,
-      "lastAt": 1796397228667,
+      "lastAt": 1796400182455,
       "buckets": [
         {
           "runtime": "claude",
           "phase": "plan",
           "agent": "main",
           "model": "claude-opus-5-5",
-          "messages": 1,
-          "inputTokens": 4,
-          "outputTokens": 693,
-          "reasoningTokens": 91,
-          "cacheWriteTokens": 208322,
-          "cacheReadTokens": 12717,
+          "messages": 4,
+          "inputTokens": 10,
+          "outputTokens": 2584,
+          "reasoningTokens": 818,
+          "cacheWriteTokens": 437909,
+          "cacheReadTokens": 504768,
           "extra": {
-            "cacheWrite5mTokens": 208322,
+            "cacheWrite5mTokens": 437909,
             "cacheWrite1hTokens": 0,
             "webSearchRequests": 0,
             "webFetchRequests": 0

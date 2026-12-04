@@ -14,7 +14,7 @@ import { boundedPreview } from "../preview";
 import {
   readPrimarySqlite,
   type readSqlite,
-  type SqliteSnapshot,
+  type SqliteResult,
   withPrimarySqliteSnapshot,
   type withSqliteSnapshot,
   writeSqlite,
@@ -140,8 +140,11 @@ ORDER BY time_updated DESC LIMIT ${ROW_LIMIT}`;
 }
 
 /** Which store serves one id under D1, or undefined when the store could not be read. */
-async function servingStore(snapshot: SqliteSnapshot, sessionId: string): Promise<"v1" | "v2" | undefined> {
-  const probe = await snapshot.query(STORE_TABLES_SQL);
+async function servingStore(
+  query: (sql: string) => Promise<SqliteResult>,
+  sessionId: string,
+): Promise<"v1" | "v2" | undefined> {
+  const probe = await query(STORE_TABLES_SQL);
   if (probe.status !== "ok") {
     return undefined;
   }
@@ -150,7 +153,7 @@ async function servingStore(snapshot: SqliteSnapshot, sessionId: string): Promis
     return tables.v2 ? "v2" : "v1";
   }
   const served =
-    await snapshot.query(`SELECT 'v2' AS store FROM session_v2 v WHERE v.id = '${sessionId}' AND NOT ${V2_SUPERSEDED}
+    await query(`SELECT 'v2' AS store FROM session_v2 v WHERE v.id = '${sessionId}' AND NOT ${V2_SUPERSEDED}
 UNION ALL
 SELECT 'v1' AS store FROM session s WHERE s.id = '${sessionId}' AND NOT ${V1_SUPERSEDED}
 LIMIT 1`);
@@ -159,6 +162,24 @@ LIMIT 1`);
   }
   return served.rows[0]?.store === "v1" ? "v1" : "v2";
 }
+
+/** Where a message record's rows live, per store (D3: 2.x parts are keyed by ordinal). */
+const V1_RECORD_SOURCE = {
+  messageTable: "message",
+  messageJson: "json_object('id', id, 'time_created', time_created, 'data', data)",
+  partTable: "part",
+  partKeys: "id, time_created",
+  partJson: "json_object('id', id, 'time_created', time_created, 'data', data)",
+  partOrder: "time_created ASC, id ASC",
+};
+const V2_RECORD_SOURCE = {
+  messageTable: "session_message",
+  messageJson: "json_object('id', id, 'type', type, 'seq', seq, 'time_created', time_created, 'data', data)",
+  partTable: "session_part",
+  partKeys: "ordinal",
+  partJson: "json_object('ordinal', ordinal, 'type', type, 'time_created', time_created, 'data', data)",
+  partOrder: "ordinal ASC",
+};
 
 /** One id from whichever store serves it; no root or archive filter, so any session resumes. */
 function openCodeLookupSql(sessionId: string, tables: OpenCodeStoreTables): string {
@@ -786,18 +807,22 @@ export async function readOpenCodeMessageRecord(
     return { ok: false, reason: "not-found" };
   }
   const { dbPath, readSqliteFn } = resolveOpencodePaths(options);
+  const store = await servingStore((sql) => readSqliteFn(dbPath, sql), sessionId);
+  if (!store) {
+    return { ok: false, reason: "not-found" };
+  }
+  const src = store === "v2" ? V2_RECORD_SOURCE : V1_RECORD_SOURCE;
   // Both ids are validated to `[A-Za-z0-9_-]+` above, so they introduce no
   // injectable characters into these static queries. Preflight JSON encoding in
   // SQLite before payload rows cross into the extension host (review B3).
   const messageWhere = `id = '${msgRef}' AND session_id = '${sessionId}'`;
   const partWhere = `message_id = '${msgRef}' AND session_id = '${sessionId}'`;
-  const rowJson = "json_object('id', id, 'time_created', time_created, 'data', data)";
   const result = await readSqliteFn(
     dbPath,
     `WITH message_row AS (
-      SELECT ${rowJson} AS row_json FROM message WHERE ${messageWhere} LIMIT 1
+      SELECT ${src.messageJson} AS row_json FROM ${src.messageTable} WHERE ${messageWhere} LIMIT 1
     ), part_rows AS (
-      SELECT id, time_created, ${rowJson} AS row_json FROM part WHERE ${partWhere}
+      SELECT ${src.partKeys}, ${src.partJson} AS row_json FROM ${src.partTable} WHERE ${partWhere}
     ), record_size AS (
       SELECT
         (SELECT length(CAST(row_json AS BLOB)) FROM message_row)
@@ -810,7 +835,7 @@ export async function readOpenCodeMessageRecord(
           'message', json(message_row.row_json),
           'parts', json(COALESCE((
             SELECT json_group_array(json(row_json)) FROM (
-              SELECT row_json FROM part_rows ORDER BY time_created ASC, id ASC
+              SELECT row_json FROM part_rows ORDER BY ${src.partOrder}
             )
           ), '[]'))
         ) FROM message_row
@@ -896,7 +921,7 @@ export async function readOpenCodeDetail(
     childProbe: childProbeSql,
   };
   const read = await (options.withSqliteSnapshotFn ?? withPrimarySqliteSnapshot)(dbPath, async (snapshot) => {
-    const store = await servingStore(snapshot, sessionId);
+    const store = await servingStore((sql) => snapshot.query(sql), sessionId);
     if (!store) {
       return undefined;
     }

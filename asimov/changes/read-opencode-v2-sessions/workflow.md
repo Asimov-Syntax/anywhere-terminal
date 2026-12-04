@@ -30,6 +30,7 @@
 <!-- For a selected outcome replace none with docs/ROADMAP.md outcome O-001, then add Roadmap basis and Contribution from planning. Build records Outcome assessment: partial|candidate|unmet — evidence and remaining work. Omit these fields for standalone changes. Legacy PLAN-linked changes retain their original Blueprint field and sync gate. -->
 
 Roadmap: none
+Mode: fastlane (user, 2026-12-04, mid-build of 2_5; also relayed by the coordinator session incl. review and re-reviews) — gate choices auto-taken within accepted contracts; knowledge writes still need named approval.
 Lane: full (standard) — a new on-disk store format across list, lookup, detail, record and rename | flags: data-migration (reading a compatibility transition between OpenCode stores), unresolved-unknown resolved by source reading (no 2.x store on this machine)
 Admission: new-owner — the OpenCode 2.x store reader (design.md D1-D3)
 Gate 1 (2026-12-04, user): second of two changes for OpenCode V2 support (after adapt-opencode-launch-to-v2); independent of it, since the store, not the CLI version, decides.

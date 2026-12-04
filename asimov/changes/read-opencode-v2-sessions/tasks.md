@@ -74,13 +74,13 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2window.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2window.test.ts`.
 
-- [ ] 2_5 Open a 2.x message record
+- [x] 2_5 Open a 2.x message record — verified: pnpm exec vitest run src/vault/readers/opencodeReader.v2record.test.ts && pnpm run check-types && pnpm exec biome check src/vault/readers && pnpm exec vitest run src/vault/readers/opencodeReader.detail.test.ts src/vault/readers/opencodeReader.v2detail.test.ts exit 0
   - **Deps**: 2_4
   - **Refs**: design.md#d3-reading-2-x-detail-and-message-records
   - **Acceptance**:
     - Outcome: A 2.x message ref returns that message's full record.
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2record.test.ts
-  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2record.test.ts`.
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2record.test.ts`, `src/vault/readers/opencodeReader.detail.test.ts` (its record stubs answer the new table probe as a 1.x store).
 
 ## 3. Rename
 
