@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "target": {
+    "kind": "change",
+    "id": "read-opencode-v2-sessions"
+  },
+  "sessions": [
+    {
+      "sessionId": "d1e7adc3-780c-4fe7-a857-44457c8d1c88",
+      "runtime": "claude",
+      "author": "huybuidac@gmail.com",
+      "attachedAt": 1796396763137,
+      "accounting": 2,
+      "windows": [
+        {
+          "from": 1796396763137,
+          "to": 1796397249442
+        }
+      ],
+      "phases": [
+        {
+          "phase": "plan",
+          "from": 1796396763137
+        }
+      ],
+      "firstAt": 1796396763137,
+      "lastAt": 1796397228667,
+      "buckets": [
+        {
+          "runtime": "claude",
+          "phase": "plan",
+          "agent": "main",
+          "model": "claude-opus-5-5",
+          "messages": 1,
+          "inputTokens": 4,
+          "outputTokens": 693,
+          "reasoningTokens": 91,
+          "cacheWriteTokens": 208322,
+          "cacheReadTokens": 12717,
+          "extra": {
+            "cacheWrite5mTokens": 208322,
+            "cacheWrite1hTokens": 0,
+            "webSearchRequests": 0,
+            "webFetchRequests": 0
+          }
+        }
+      ]
+    }
+  ]
+}

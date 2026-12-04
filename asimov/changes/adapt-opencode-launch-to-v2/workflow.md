@@ -1,0 +1,40 @@
+# Workflow State: adapt-opencode-launch-to-v2
+
+> State file, not a procedure — stages live in the asimov-plan/build/archive skills.
+> Source of truth: gates → this file · task completion → `tasks.md`
+> States: `[ ]` pending · `[x]` done · `[-]` skipped/N/A · `[!]` failed non-blocking
+
+## Plan
+
+- [x] Gate 1: direction approved _(only if a real fork; else `[-]`)_
+- [x] `asm change validate` passes
+- [x] Gate 2: plan approved
+
+## Implement
+
+- [ ] All tasks done (`tasks.md`)
+- [ ] Verify gate: type check / lint / test observed passing _(`[-]` per command not in project.md)_
+- [ ] Review done _(user-initiated; `[-]` + reason if skipped)_
+- [ ] Gate: implementation approved
+- [ ] Design sync complete _(`[-]` + reason when no shared design changed)_
+
+## Archive
+
+- [ ] Apply deltas: `bun run asm change apply`
+- [ ] Archive change: `bun run asm change archive`
+
+> Commit everything after archive. No box: `archive` ticks its own before the commit exists, and a tick is evidence — git history is the record here.
+
+## Notes
+
+<!-- For a selected outcome replace none with docs/ROADMAP.md outcome O-001, then add Roadmap basis and Contribution from planning. Build records Outcome assessment: partial|candidate|unmet — evidence and remaining work. Omit these fields for standalone changes. Legacy PLAN-linked changes retain their original Blueprint field and sync gate. -->
+
+Roadmap: none
+Lane: full (standard) — launch argv and every terminal's env change by detected OpenCode generation | flags: new-api-contract (supported CLI launch forms), cross-boundary (vault launch + agent hooks)
+Admission: new-owner — OpenCode generation probe (design.md D1); launch forms and hook env are its two consumers
+Gate 1 (2026-12-04, user): split V2 support into this change (first) + read-opencode-v2-sessions; drop -m/--agent on V2 (not OPENCODE_CONFIG_CONTENT + --standalone); defer V2 identity reporting to a later change.
+Request: peer session relaying the user's CLI drift audit task #1 (2026-12-04); research: docs/research/20261204-opencode-v2-terminal-integration.md.
+Real-dependency: task 1_2 — real installed opencode 1.19.6 through the real `--version` probe. V2 is not installed on this machine (opencode.db has no session_v2), so the V2 path is verified only against recorded outputs (`opencode v2.0.18`, t3code fixtures); a manual V2 launch check stays open until a V2 binary is available.
+Follow-up: report-opencode-v2-identity — dual-export plugin (default {id, server, setup}) + per-pane TUI copy (orca status-plugin-factory-source.ts:256-260, status-plugin-tui-source.ts), delivered without OPENCODE_CONFIG_DIR; it also fixes the residual where a shell started on V1 keeps OPENCODE_CONFIG_DIR after an in-terminal upgrade.
+Knowledge candidate: OpenCode 2 reads OPENCODE_CONFIG_DIR as a replacement for ~/.config/opencode, not an addition | Surprise: V1 (1.18) treated it as one more dir and our design relied on it | Evidence: opencode:packages/util/src/global.ts#layer | Consumer: plan | Action: never set OPENCODE_CONFIG_DIR for a V2 OpenCode; use a per-pane delivery instead.
+Planned at: 16ceff24

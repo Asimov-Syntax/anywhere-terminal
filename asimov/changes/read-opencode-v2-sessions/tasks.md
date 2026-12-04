@@ -1,0 +1,93 @@
+## 1. List
+
+- [ ] 1_1 List 2.x sessions from `session_v2`
+  - **Deps**: none
+  - **Refs**: specs/agent-session-index/spec.md#read-opencode-sessions, design.md#d2-mapping-a-2-x-session-row-to-an-entry
+  - **Acceptance**:
+    - Outcome: A 2.x-schema store lists its root sessions with title fallback, model and agent mapped.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2list.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/__fixtures__/opencodeV2Store.ts` (store built from opencode `a0a2acde0` DDL), `src/vault/readers/opencodeReader.v2list.test.ts`.
+
+- [ ] 1_2 List each session id once across both stores
+  - **Deps**: 1_1
+  - **Refs**: specs/agent-session-index/spec.md#one-opencode-entry-per-session-id, design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer
+  - **Acceptance**:
+    - Outcome: A migrated id appears once, from 2.x unless the 1.x copy is strictly newer.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.dedupe.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.dedupe.test.ts`.
+
+- [ ] 1_3 Hide archived sessions
+  - **Deps**: 1_2
+  - **Refs**: specs/agent-session-index/spec.md#archived-opencode-sessions-are-not-listed, design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer
+  - **Acceptance**:
+    - Outcome: Sessions archived in their serving store are absent from the list on 1.x and 2.x.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.archived.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.archived.test.ts`.
+
+- [ ] 1_4 Read this machine's real OpenCode store
+  - **Deps**: 1_3
+  - **Refs**: specs/agent-session-index/spec.md#{read-opencode-sessions, archived-opencode-sessions-are-not-listed}
+  - **Acceptance**:
+    - Outcome: The real local opencode.db lists sessions and none of its archived ids.
+    - Verify: command OPENCODE_REAL_DB=1 pnpm exec vitest run src/vault/readers/opencodeReader.installed.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.installed.test.ts` is skipped unless `OPENCODE_REAL_DB=1`.
+
+- [ ] 1_5 Resolve a 2.x session by id
+  - **Deps**: 1_3
+  - **Refs**: design.md#d1-one-entry-per-session-id-the-1-x-copy-wins-only-when-strictly-newer
+  - **Acceptance**:
+    - Outcome: Point lookup by id returns the entry from its serving store.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2lookup.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2lookup.test.ts`.
+
+## 2. Detail
+
+- [ ] 2_1 Preview a 2.x session's messages and tools
+  - **Deps**: 3_1
+  - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d3-reading-2-x-detail-and-message-records
+  - **Acceptance**:
+    - Outcome: A 2.x detail shows first prompt, latest reply, tool steps and tokens from part rows.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2detail.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2detail.test.ts`.
+
+- [ ] 2_2 Read legacy inline assistant content
+  - **Deps**: 2_1
+  - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d3-reading-2-x-detail-and-message-records
+  - **Acceptance**:
+    - Outcome: An assistant message with no part rows previews its inline content.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2inline.test.ts
+  - **Plan**: `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2inline.test.ts`.
+
+- [ ] 2_3 Embed 2.x subagent children
+  - **Deps**: 2_2
+  - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d2-mapping-a-2-x-session-row-to-an-entry
+  - **Acceptance**:
+    - Outcome: Direct `session_v2` children appear as subagent stubs matched to their subagent tool call.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2children.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeV2.ts`, `src/vault/readers/opencodeReader.v2children.test.ts`.
+
+- [ ] 2_4 Mark an over-window 2.x detail partial
+  - **Deps**: 2_3
+  - **Refs**: specs/vault-session-preview/spec.md#opencode-2-session-detail, design.md#d3-reading-2-x-detail-and-message-records
+  - **Acceptance**:
+    - Outcome: A 2.x session exceeding the windows keeps head and tail and reports partial.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2window.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2window.test.ts`.
+
+- [ ] 2_5 Open a 2.x message record
+  - **Deps**: 2_4
+  - **Refs**: design.md#d3-reading-2-x-detail-and-message-records
+  - **Acceptance**:
+    - Outcome: A 2.x message ref returns that message's full record.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2record.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2record.test.ts`.
+
+## 3. Rename
+
+- [ ] 3_1 Rename a 2.x session through the sidecar
+  - **Deps**: 1_5
+  - **Refs**: specs/vault-session-rename/spec.md#opencode-2-sessions-rename-through-the-sidecar, design.md#d4-renaming-a-2-x-served-session-uses-the-sidecar
+  - **Acceptance**:
+    - Outcome: Renaming a 2.x-served session writes no OpenCode table and reports not written.
+    - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.v2rename.test.ts
+  - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.v2rename.test.ts`.
