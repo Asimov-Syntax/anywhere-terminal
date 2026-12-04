@@ -26,7 +26,7 @@
     - Verify: command pnpm exec vitest run src/vault/LaunchBuilder.opencodeGeneration.test.ts
   - **Plan**: `src/vault/types.ts`, `src/vault/registry.ts`, `src/vault/LaunchBuilder.ts`, `src/vault/VaultLauncher.ts`, `src/vault/LaunchBuilder.opencodeGeneration.test.ts` select forms by generation.
 
-- [ ] 2_2 Keep V1 launch forms when the generation is unknown
+- [x] 2_2 Keep V1 launch forms when the generation is unknown — verified: pnpm exec vitest run src/vault/VaultLauncher.opencodeUnknown.test.ts && pnpm exec biome check src/vault/VaultLauncher.opencodeUnknown.test.ts exit 0
   - **Deps**: 2_1
   - **Refs**: specs/agent-vault-registry/spec.md#opencode-launch-templates, design.md#d1-one-cached-opencode-generation-probe
   - **Acceptance**:
