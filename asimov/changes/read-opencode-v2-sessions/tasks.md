@@ -24,7 +24,7 @@
     - Verify: command pnpm exec vitest run src/vault/readers/opencodeReader.archived.test.ts
   - **Plan**: `src/vault/readers/opencodeReader.ts`, `src/vault/readers/opencodeReader.archived.test.ts`.
 
-- [ ] 1_4 Read this machine's real OpenCode store
+- [x] 1_4 Read this machine's real OpenCode store — verified: OPENCODE_REAL_DB=1 pnpm exec vitest run src/vault/readers/opencodeReader.installed.test.ts && pnpm exec biome check src/vault/readers/opencodeReader.installed.test.ts exit 0
   - **Deps**: 1_3
   - **Refs**: specs/agent-session-index/spec.md#{read-opencode-sessions, archived-opencode-sessions-are-not-listed}
   - **Acceptance**:
