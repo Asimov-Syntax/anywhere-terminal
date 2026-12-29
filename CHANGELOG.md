@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.22.2] — 2026-12-30
+
+### Fixed
+
+- **Expired terminals stay gone.** Terminals dropped from session restore for being older than 7 days, too large or past the 20-session limit no longer come back as live terminals after a reload.
+
+### Changed
+
+- **The terminal view starts faster.** Syntax highlighting for hover previews loads each language on first use or while idle instead of all of them at startup.
+- **Less background work while agents run.** A change to a Claude, Codex or OpenCode session re-reads only that agent's sessions, matching a terminal to its session reads one agent's store instead of all of them, and the Sessions list is not rebuilt while the Worktree tab is showing.
+
 ## [0.22.1] — 2026-12-29
 
 ### Fixed

@@ -216,24 +216,21 @@ describe("TerminalCompositionTracker application generations", () => {
 });
 
 describe("TerminalCompositionTracker production lifecycle installer", () => {
-  it("removes every installed listener with the same callback and capture identity", () => {
+  it("registers all five listeners with one signal and aborts it on disposal", () => {
     const { tracker } = trackerHarness();
     const addListener = vi.spyOn(document, "addEventListener");
-    const removeListener = vi.spyOn(document, "removeEventListener");
     const lifecycleTypes = ["compositionstart", "compositionupdate", "compositionend", "blur", "visibilitychange"];
 
     const dispose = tracker.install(document);
     const registrations = addListener.mock.calls.filter(([type]) => lifecycleTypes.includes(type));
     expect(registrations.map(([type]) => type)).toEqual(lifecycleTypes);
+    const signals = registrations.map(([, , options]) => (typeof options === "object" ? options.signal : undefined));
+    const signal = signals[0];
+    expect(signal?.aborted).toBe(false);
+    expect(signals.every((registered) => registered === signal)).toBe(true);
 
     dispose();
-    const removals = removeListener.mock.calls.filter(([type]) => lifecycleTypes.includes(type));
-    expect(removals).toHaveLength(lifecycleTypes.length);
-    for (const registration of registrations) {
-      const removal = removals.find(([type]) => type === registration[0]);
-      expect(removal?.[1]).toBe(registration[1]);
-      expect(removal?.[2]).toBe(registration[2]);
-    }
+    expect(signal?.aborted).toBe(true);
   });
 
   it("installs matching composition, capture blur, visibility, and disposal behavior", () => {

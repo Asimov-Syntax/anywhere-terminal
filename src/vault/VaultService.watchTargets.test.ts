@@ -15,15 +15,12 @@ const svc = new VaultService();
 describe("VaultService.getStoreWatchTargets", () => {
   const targets = svc.getStoreWatchTargets();
 
-  it("declares exactly four unscoped targets, by shape and not by path alone", () => {
-    // A find-by-glob check passes even if a target grows a stray field, loses its
-    // agent scoping, or is silently duplicated. Pin the whole set instead.
-    const other = targets.filter((target) => target.agent === undefined);
-    expect(other).toEqual([
-      { baseDir: expect.stringContaining(path.join(".claude", "projects")), glob: "**/*.jsonl" },
-      { baseDir: expect.any(String), glob: "state_5.sqlite*" },
-      { baseDir: expect.stringMatching(/sessions$/), glob: "**/*.jsonl" },
-      { baseDir: expect.stringMatching(/opencode$/), glob: "opencode.db*" },
+  it("scopes both JSONL roots and both database families to their readers", () => {
+    expect(targets.filter((target) => target.agent !== "cursor" && target.agent !== "antigravity")).toEqual([
+      { baseDir: expect.stringContaining(path.join(".claude", "projects")), glob: "**/*.jsonl", agent: "claude" },
+      { baseDir: expect.any(String), glob: "state_5.sqlite*", agent: "codex" },
+      { baseDir: expect.stringMatching(/sessions$/), glob: "**/*.jsonl", agent: "codex" },
+      { baseDir: expect.stringMatching(/opencode$/), glob: "opencode.db*", agent: "opencode" },
     ]);
     expect(targets).toHaveLength(10);
   });

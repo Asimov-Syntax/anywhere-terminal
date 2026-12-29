@@ -78,6 +78,33 @@ function collect(provider: FilePathLinkProvider, lineNumber = 1): ILink[] | unde
   return captured;
 }
 
+it("only formats wrap trace arguments when wrap debugging is enabled", () => {
+  const line = "at src/foo.ts:42 fail";
+  const provider = new FilePathLinkProvider({
+    terminal: makeTerminalStub(line),
+    sessionId: "sess-1",
+    postMessage: vi.fn(),
+    platform: "posix",
+  });
+  const stringify = vi.spyOn(JSON, "stringify");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    vi.stubGlobal("__AT_DEBUG_WRAP", false);
+    expect(collect(provider)).toHaveLength(1);
+    expect(stringify).not.toHaveBeenCalledWith(line);
+    expect(log).not.toHaveBeenCalled();
+
+    vi.stubGlobal("__AT_DEBUG_WRAP", true);
+    expect(collect(provider)).toHaveLength(1);
+    expect(stringify).toHaveBeenCalledWith(line);
+    expect(log).toHaveBeenCalledWith("[AT/wrap]", "fullText", line.length, '"at src/foo.ts:42 fail"');
+  } finally {
+    vi.unstubAllGlobals();
+    stringify.mockRestore();
+    log.mockRestore();
+  }
+});
+
 describe("FilePathLinkProvider: hover controller wiring (task 3_5)", () => {
   it("calls controller.attachHover(link, p.path) once per produced link, passing the raw path (not link.text)", () => {
     const terminal = makeTerminalStub("at src/foo.ts:42 fail");

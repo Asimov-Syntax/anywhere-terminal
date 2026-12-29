@@ -181,19 +181,11 @@ export class VaultPanel {
   /** A host-resolved preview waiting for the list that holds its entry (B1). */
   private pendingPreviewId: string | null = null;
   private readonly actionsAvailable: boolean;
-  /** Signature of the entries last painted to the DOM. A response whose signature
-   *  matches skips the re-render (cache-vault-load D6) so the cache→fresh refresh
-   *  is invisible when nothing changed, preserving an open preview + scroll. */
+  /** Includes the latest deferred projection so duplicate pushes preserve its one-shot flash. */
   private lastRenderSig: string | null = null;
-  /** Per-entry `modified` snapshot from the last painted render. A row whose
-   *  `modified` grew — or a session id not in this map — gets a one-shot "just
-   *  updated" flash. Empty until the first paint, so the initial list (incl. the
-   *  cache paint) never flashes wholesale. */
+  /** Compare consecutive projections even when only the last one reaches the DOM. */
   private readonly modifiedById = new Map<string, number>();
-  /** Ids to flash on the NEXT renderList, computed in render() only on a real data
-   *  change. renderList consumes and clears it, so a local re-render (search /
-   *  folder / group) never re-flashes rows that didn't actually update. */
-  private pendingFreshIds: Set<string> | null = null;
+  private deferredList: { visible: VaultSessionEntry[]; freshIds: Set<string> | null } | null = null;
   private query = "";
   private collapsed = true;
   /** Whether the inline header search is open. Transient — never persisted. */
@@ -260,7 +252,7 @@ export class VaultPanel {
       closeContextMenu: () => this.contextMenu.close(),
       // VaultPanel owns the list DOM: it resolves the active row live (anchoring)
       // and owns the selection highlight (no cross-module rebind seam).
-      getActiveRow: () => this.findRow(this.preview.activeEntryId),
+      getActiveRow: () => this.previewAnchor(),
       syncHighlight: () => this.applyActiveHighlight(),
       getInitialPreviewGeometry: deps.getInitialPreviewGeometry,
       persistPreviewGeometry: deps.persistPreviewGeometry,
@@ -527,6 +519,11 @@ export class VaultPanel {
       return;
     }
     this.view = next;
+    if (next === "sessions" && this.deferredList) {
+      const { visible, freshIds } = this.deferredList;
+      this.deferredList = null;
+      this.paintList(visible, freshIds);
+    }
     this.syncView();
     this.syncSegmented();
     if (opts.persist !== false) {
@@ -581,8 +578,7 @@ export class VaultPanel {
 
   /**
    * The ARIA tabs pattern: the tablist is ONE tab stop and arrows move within it.
-   * Selection follows focus, which is right here because switching is free — both
-   * bodies are already built and swapping them shows no spinner.
+   * Selection follows focus because neither body needs a host round-trip.
    */
   private wireTablist(el: HTMLElement): void {
     el.addEventListener("keydown", (ev) => {
@@ -818,25 +814,14 @@ export class VaultPanel {
       this.lastRenderSig = null;
       return;
     }
-    // Guard on the full rendered projection (entries + the live filter state
-    // renderList consumes). renderList() updates lastRenderSig to match what it
-    // actually painted, so a render triggered by a LOCAL UI change (search /
-    // folder toggle / group mode, which call renderList directly) also refreshes
-    // the key — a later unchanged host response then correctly no-ops instead of
-    // rebuilding the DOM and disturbing scroll + the open preview (D6).
+    // Local filters update this key too; an unchanged push must not disturb selection or flash.
     if (this.currentSignature() === this.lastRenderSig) {
       return;
     }
-    // A real data change reached the DOM — flag rows whose `modified` grew (or
-    // brand-new sessions) so renderList paints them with a one-shot flash. Empty on
-    // the first paint (empty snapshot) so the initial list never flashes wholesale.
-    this.pendingFreshIds = this.computeFreshIds();
-    this.renderList();
+    this.renderList(this.computeFreshIds());
   }
 
-  /** Ids whose `modified` increased since the last painted snapshot, plus sessions
-   *  not previously seen — the set renderList flashes. Empty on the first paint so
-   *  the initial list (including the cache paint) doesn't flash every row. */
+  /** An empty baseline must not flash the entire initial list. */
   private computeFreshIds(): Set<string> {
     const fresh = new Set<string>();
     if (this.modifiedById.size === 0) {
@@ -853,8 +838,7 @@ export class VaultPanel {
 
   /** Signature of the full rendered projection: entries + every input renderList
    *  consumes (search query, folder-only + the live context cwd it re-pulls,
-   *  group mode). Read by the render() no-op guard; stored by renderList() so the
-   *  key always reflects what is actually on screen (cache-vault-load D6). */
+   *  group mode), including changes made while Sessions is hidden. */
   private currentSignature(): string {
     const liveCwd = this.getContextCwd ? this.getContextCwd() : this.contextCwd;
     return JSON.stringify([
@@ -897,7 +881,7 @@ export class VaultPanel {
     this.statusEl.replaceChildren(...(status ? [status] : []));
   }
 
-  private renderList(): void {
+  private renderList(freshIds: Set<string> | null = null): void {
     // Pull the freshest active-pane cwd before filtering so "This folder only"
     // reflects where the focused terminal is NOW. The pushed `setContextCwd`
     // value is captured at mount / pane-change, which can be null if OSC 7
@@ -908,6 +892,38 @@ export class VaultPanel {
       this.syncFolderToggleTitle();
     }
     const visible = this.entries.filter((e) => this.matchesFolder(e) && this.matchesQuery(e));
+    this.lastRenderSig = this.currentSignature();
+    this.modifiedById.clear();
+    for (const e of this.entries) {
+      this.modifiedById.set(e.id, e.modified);
+    }
+    if (this.view === "worktree") {
+      this.deferredList = { visible, freshIds };
+      return;
+    }
+    this.paintList(visible, freshIds);
+  }
+
+  private listGroups(visible: VaultSessionEntry[]) {
+    return groupEntries(visible, this.groupMode).map((group) => {
+      const collapsed = this.collapsedGroups.has(`${group.mode}:${group.key}`);
+      const expanded = this.expandedGroups.has(group.key);
+      const shown = collapsed ? [] : expanded ? group.entries : group.entries.slice(0, MAX_VISIBLE_PER_GROUP);
+      return { group, collapsed, shown };
+    });
+  }
+
+  private previewAnchor(): HTMLElement | null {
+    const id = this.preview.activeEntryId;
+    if (!this.deferredList) {
+      return this.findRow(id);
+    }
+    // A display:none list has the same zero rect as its rows, but filtered or capped rows had no anchor.
+    const groups = this.listGroups(this.deferredList.visible);
+    return groups.some(({ shown }) => shown.some((entry) => entry.id === id)) ? this.listEl : null;
+  }
+
+  private paintList(visible: VaultSessionEntry[], freshIds: Set<string> | null): void {
     this.renderStatus(visible.length);
 
     // Preserve the scroll position across the rebuild so an auto-refresh push (or
@@ -918,9 +934,8 @@ export class VaultPanel {
     const prevScrollTop = this.bodyEl.scrollTop;
     this.listEl.replaceChildren();
     // Recent → flat list (no group headers). Agent/Folder → grouped headers.
-    for (const group of groupEntries(visible, this.groupMode)) {
+    for (const { group, collapsed, shown } of this.listGroups(visible)) {
       if (group.mode !== "recent") {
-        const collapsed = this.collapsedGroups.has(`${group.mode}:${group.key}`);
         this.listEl.appendChild(
           renderGroupHeader(group.mode, group.key, group.label, group.entries.length, collapsed, () =>
             this.toggleGroup(group.mode, group.key),
@@ -930,17 +945,12 @@ export class VaultPanel {
           continue; // group collapsed → skip its rows
         }
       }
-      // Cap each group at MAX_VISIBLE_PER_GROUP rows; the rest hide behind a
-      // "Show N more" button (per group, so one busy agent/folder can't bury
-      // the others). Newest-first ordering means the cap keeps the most recent.
-      const expanded = this.expandedGroups.has(group.key);
-      const overflow = group.entries.length - MAX_VISIBLE_PER_GROUP;
-      const shown = expanded || overflow <= 0 ? group.entries : group.entries.slice(0, MAX_VISIBLE_PER_GROUP);
       for (const entry of shown) {
-        const fresh = this.pendingFreshIds?.has(entry.id) ?? false;
+        const fresh = freshIds?.has(entry.id) ?? false;
         this.listEl.appendChild(renderRow(entry, { hideCwd: group.hideCwd, fresh }, this.rowCallbacks));
       }
-      if (!expanded && overflow > 0) {
+      const overflow = group.entries.length - shown.length;
+      if (overflow > 0) {
         const key = group.key;
         this.listEl.appendChild(
           renderShowMore(overflow, () => {
@@ -960,20 +970,6 @@ export class VaultPanel {
     // Restore the pre-rebuild scroll position (clamped by the browser to the new
     // content height). Keeps an auto-refresh update from scrolling the list.
     this.bodyEl.scrollTop = prevScrollTop;
-
-    // Record what we just painted so the render() guard compares host responses
-    // against the ACTUAL DOM projection — including renders triggered by local UI
-    // changes (search/filter/group), which call renderList directly.
-    this.lastRenderSig = this.currentSignature();
-
-    // Snapshot the painted `modified` values so the NEXT data change can detect
-    // grown / new rows; clear the one-shot flash set so a following local re-render
-    // (search / folder / group) doesn't re-flash rows that didn't actually update.
-    this.modifiedById.clear();
-    for (const e of this.entries) {
-      this.modifiedById.set(e.id, e.modified);
-    }
-    this.pendingFreshIds = null;
   }
 
   /** The list row for an entryId (or null). Matches on `dataset.entryId` rather

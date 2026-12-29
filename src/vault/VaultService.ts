@@ -206,7 +206,7 @@ const defaultAdapters = {
     detail: (sessionId, limit) => readClaudeDetail(sessionId, {}, limit),
     entry: (sessionId) => lookupClaudeEntry(sessionId),
     record: (sessionId, msgRef) => readClaudeMessageRecord(sessionId, msgRef),
-    storeWatchTargets: () => [{ baseDir: claudeRoots({}).projectsDir, glob: "**/*.jsonl" }],
+    storeWatchTargets: () => [{ baseDir: claudeRoots({}).projectsDir, glob: "**/*.jsonl", agent: "claude" }],
     sessionWatchTargets: async (sessionId) => {
       if (!isGlobSafeId(sessionId)) {
         return [];
@@ -224,8 +224,8 @@ const defaultAdapters = {
     storeWatchTargets: () => {
       const { dbPath, sessionsDir } = codexStoreDirs();
       return [
-        { baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*` },
-        { baseDir: sessionsDir, glob: "**/*.jsonl" },
+        { baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*`, agent: "codex" },
+        { baseDir: sessionsDir, glob: "**/*.jsonl", agent: "codex" },
       ];
     },
     sessionWatchTargets: async (sessionId) => {
@@ -247,7 +247,7 @@ const defaultAdapters = {
     renameNative: (sessionId, name) => renameOpenCodeSession(sessionId, name),
     storeWatchTargets: () => {
       const { dbPath } = opencodeStoreDirs();
-      return [{ baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*` }];
+      return [{ baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*`, agent: "opencode" }];
     },
     sessionWatchTargets: async (sessionId) => {
       if (!isGlobSafeId(sessionId)) {
@@ -465,16 +465,12 @@ export class VaultService {
   }
 
   /**
-   * Read every agent store and aggregate into one recency-sorted
-   * list. When `prev` is supplied, each reader reads INCREMENTALLY against its
-   * prior per-agent cache (cache-vault-load D3). Returns both the public result
-   * and the cache document to persist. A whole reader failing is surfaced as
-   * unreadable (not dropped); the failed agent contributes no entries and its
-   * stale cache is discarded so the next refresh re-reads it from scratch.
+   * Aggregate the requested stores by recency. Incremental reads retain the
+   * last good segment on reader failure; fresh lists have nothing to carry.
    */
   private async readAll(
     prev: VaultListCacheFileV1 | null,
-    hint?: VaultRefreshHint,
+    hint?: { agent: VaultAgentId; paths?: readonly string[] },
     onReaderStart?: (id: VaultAgentId) => void,
   ): Promise<{
     result: VaultListResult;
@@ -500,7 +496,7 @@ export class VaultService {
       ids.map((id) =>
         invokeReader(() => {
           onReaderStart?.(id);
-          return this.adapters[id].list(prevAgents[id], hint ? { paths: hint.paths } : undefined);
+          return this.adapters[id].list(prevAgents[id], hint?.paths ? { paths: hint.paths } : undefined);
         }),
       ),
     );
@@ -553,10 +549,9 @@ export class VaultService {
     return { result, doc };
   }
 
-  /** Full, non-persisted read of every store (no cache). Backs `resolveVaultEntry`
-   *  and callers that want source-of-truth truth without touching the cache. */
-  async list(): Promise<VaultListResult> {
-    const { result } = await this.readAll(null);
+  /** Fresh read of one agent or all stores, without consulting or updating the list cache. */
+  async list(agent?: VaultAgentId): Promise<VaultListResult> {
+    const { result } = await this.readAll(null, agent ? { agent } : undefined);
     return result;
   }
 

@@ -1,7 +1,7 @@
 // src/vault/messageText.ts — recover the human turn's own text from a resolved
 // record, so a continue handoff quotes the untruncated message (D7).
 
-import { asRecord } from "../utils/record";
+import { asRecord, asRecordOrParseJson } from "../utils/record";
 import { codexEventMessage } from "./readers/codexMessage";
 import { classifyUserRecord } from "./readers/userRecord";
 
@@ -82,13 +82,13 @@ function fromOpenCode(rec: Record<string, unknown>): string | undefined {
   }
   if (message?.type === "user") {
     // An OpenCode 2.x user row holds its text itself, with no parts.
-    const text = parseData(message.data)?.text;
+    const text = asRecordOrParseJson(message.data)?.text;
     return typeof text === "string" ? text : undefined;
   }
   const parts = Array.isArray(rec.parts) ? rec.parts : [];
   const texts: string[] = [];
   for (const part of parts) {
-    const data = parseData(asRecord(part)?.data);
+    const data = asRecordOrParseJson(asRecord(part)?.data);
     if (!data) {
       return undefined; // a part we cannot read may be text — quoting the rest would drop it silently
     }
@@ -101,17 +101,5 @@ function fromOpenCode(rec: Record<string, unknown>): string | undefined {
 
 /** 1.x keeps the role in the payload; a 2.x `session_message` row keeps it in `type`. */
 function openCodeRole(message: Record<string, unknown> | undefined): unknown {
-  return parseData(message?.data)?.role ?? message?.type;
-}
-
-/** OpenCode stores each row's payload as a JSON string in a `data` column. */
-function parseData(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== "string") {
-    return asRecord(value);
-  }
-  try {
-    return asRecord(JSON.parse(value));
-  } catch {
-    return undefined;
-  }
+  return asRecordOrParseJson(message?.data)?.role ?? message?.type;
 }

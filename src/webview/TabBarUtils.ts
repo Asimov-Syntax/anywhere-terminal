@@ -14,10 +14,7 @@ const scopeResizeObservers = new WeakMap<HTMLElement, ResizeObserver>();
 
 type ScopeDensity = "full" | "kind" | "icon";
 
-export function chooseScopeDensity(
-  availableWidth: number,
-  widths: { full: number; kind: number; icon: number },
-): ScopeDensity {
+export function chooseScopeDensity(availableWidth: number, widths: { full: number; kind: number }): ScopeDensity {
   if (availableWidth >= widths.full) {
     return "full";
   }
@@ -42,15 +39,13 @@ function syncScopeDensity(tabBarEl: HTMLElement): void {
     .filter((child) => child !== scope)
     .reduce((total, child) => total + (child as HTMLElement).offsetWidth, 0);
   const available = Math.max(0, tabBarEl.clientWidth - occupied);
-  const closeReserve = 0;
-  const measure = (density: ScopeDensity): number => {
+  const measure = (density: "full" | "kind"): number => {
     scope.dataset.density = density;
-    return scope.scrollWidth + closeReserve;
+    return scope.scrollWidth;
   };
   const widths = {
     full: measure("full"),
     kind: measure("kind"),
-    icon: measure("icon"),
   };
   scope.dataset.density = chooseScopeDensity(available, widths);
 }

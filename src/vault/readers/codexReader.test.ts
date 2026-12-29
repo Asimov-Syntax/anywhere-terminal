@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VAULT_CACHE_VERSION } from "../cacheTypes";
 import type { SqliteResult } from "../sqlite";
-import { lookupCodexEntry, pickRolloutPath, readCodexEntry, readCodexSessions } from "./codexReader";
+import { lookupCodexEntry, pickRolloutPath, readCodexSessions } from "./codexReader";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_CODEX_DIR = path.join(here, "..", "__fixtures__", "codex");
@@ -302,34 +302,6 @@ describe("readCodexSessions: cache schema", () => {
   });
 });
 
-describe("readCodexEntry: single-entry resolve", () => {
-  it("resolves one thread by id (point lookup on the threads table)", async () => {
-    const fn = stubSqlite({ status: "ok", rows: [SAMPLE_ROWS[0]] });
-    const entry = await readCodexEntry("t1", { codexDir: "/x/.codex", readSqliteFn: fn });
-    const [dbPath, sql] = fn.mock.calls[0];
-    expect(dbPath).toBe("/x/.codex/state_5.sqlite");
-    expect(sql).toContain("WHERE id = 't1'");
-    expect(entry?.id).toBe("codex:t1");
-    expect(entry?.flags.model).toBe("gpt-5-codex");
-  });
-
-  it("returns null for an unsafe id without touching the db", async () => {
-    const fn = stubSqlite({ status: "ok", rows: [] });
-    expect(await readCodexEntry("../escape", { codexDir: "/x/.codex", readSqliteFn: fn })).toBeNull();
-    expect(fn).not.toHaveBeenCalled();
-  });
-
-  it("returns null when the thread row is missing", async () => {
-    const fn = stubSqlite({ status: "ok", rows: [] });
-    expect(await readCodexEntry("ghost", { codexDir: "/x/.codex", readSqliteFn: fn })).toBeNull();
-  });
-
-  it("returns null (no throw) when no DB and no rollout matches the id", async () => {
-    const fn = stubSqlite({ status: "no-db", rows: [] });
-    expect(await readCodexEntry("no-such-uuid", { codexDir: FIXTURE_CODEX_DIR, readSqliteFn: fn })).toBeNull();
-  });
-});
-
 describe("readCodexSessions: home resolution", () => {
   const orig = { home: process.env.CODEX_HOME, sqlite: process.env.CODEX_SQLITE_HOME };
   afterEach(() => {
@@ -517,7 +489,7 @@ describe("pickRolloutPath containment", () => {
   });
 });
 
-describe("lookupCodexEntry: the query-error that used to look like a miss", () => {
+describe("lookupCodexEntry: single-entry resolution", () => {
   const ID = "11111111-1111-4111-8111-111111111111";
   const roots: string[] = [];
   const store = async (): Promise<string> => {
@@ -532,6 +504,24 @@ describe("lookupCodexEntry: the query-error that used to look like a miss", () =
       await fsp.chmod(path.join(dir, "sessions"), 0o755).catch(() => {});
       await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  });
+
+  it("resolves one thread by id (point lookup on the threads table)", async () => {
+    const fn = stubSqlite({ status: "ok", rows: [SAMPLE_ROWS[0]] });
+    const found = await lookupCodexEntry("t1", { codexDir: "/x/.codex", readSqliteFn: fn });
+    expect(fn).toHaveBeenCalledTimes(1);
+    const [dbPath, sql] = fn.mock.calls[0];
+    expect(dbPath).toBe("/x/.codex/state_5.sqlite");
+    expect(sql).toContain("WHERE id = 't1'");
+    expect(found).toMatchObject({ status: "found", entry: { id: "codex:t1", flags: { model: "gpt-5-codex" } } });
+  });
+
+  it("says absent for an unsafe id without touching the db", async () => {
+    const fn = stubSqlite({ status: "ok", rows: [] });
+    expect(await lookupCodexEntry("../escape", { codexDir: "/x/.codex", readSqliteFn: fn })).toEqual({
+      status: "absent",
+    });
+    expect(fn).not.toHaveBeenCalled();
   });
 
   it("says absent when the thread query ran and indexed nothing", async () => {
@@ -556,7 +546,9 @@ describe("lookupCodexEntry: the query-error that used to look like a miss", () =
 
   it("says absent when no database sends it to an exhaustive rollout scan that finds nothing", async () => {
     const fn = stubSqlite({ status: "no-db", rows: [] });
-    expect(await lookupCodexEntry(ID, { codexDir: await store(), readSqliteFn: fn })).toEqual({ status: "absent" });
+    expect(await lookupCodexEntry("no-such-uuid", { codexDir: FIXTURE_CODEX_DIR, readSqliteFn: fn })).toEqual({
+      status: "absent",
+    });
   });
 
   it.skipIf(process.getuid?.() === 0)("says unknown when the rollout walk could not enter a directory", async () => {
@@ -565,11 +557,6 @@ describe("lookupCodexEntry: the query-error that used to look like a miss", () =
     await fsp.chmod(path.join(dir, "sessions", "2026"), 0o000);
     const fn = stubSqlite({ status: "no-db", rows: [] });
     expect(await lookupCodexEntry(ID, { codexDir: dir, readSqliteFn: fn })).toEqual({ status: "unknown" });
-  });
-
-  it("keeps readCodexEntry nullable for callers that cannot act on the difference", async () => {
-    const fn = stubSqlite({ status: "query-error", rows: [], error: "boom" });
-    expect(await readCodexEntry(ID, { codexDir: await store(), readSqliteFn: fn })).toBeNull();
   });
 });
 

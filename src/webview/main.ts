@@ -55,7 +55,7 @@ import { ResizeCoordinator } from "./resize/ResizeCoordinator";
 import { SplitTreeRenderer } from "./split/SplitTreeRenderer";
 import { resolveTabDisplayPane } from "./split/tabDisplay";
 import { WebviewStateStore } from "./state/WebviewStateStore";
-import { buildTabBarData, handleTabKeyboardShortcut, renderTabBar } from "./TabBarUtils";
+import { buildTabBarData, handleTabKeyboardShortcut, renderTabBar, type TabBarData } from "./TabBarUtils";
 import { type TabBarScopeWiring, wireTabBarScope } from "./tabBarScopeWiring";
 import { hideRenameOverlay, repositionRenameOverlay, showRenameOverlay } from "./tabRenameOverlay";
 import { hasCurrentCursorApproval, hasStrictCursorTitle } from "./terminal/CursorApprovalDetector";
@@ -87,11 +87,6 @@ import { worktreeDelegatedHandlers } from "./worktree/worktreeMessageHandlers";
 void preloadSyntaxHighlighter().catch((err) => {
   console.warn("[AnyWhere Terminal] preloadSyntaxHighlighter failed:", err);
 });
-
-// Debug helper for diagnosing wrap-aware link detection. Set true from the
-// webview devtools console: `window.__AT_DEBUG_WRAP = true`, then hover the
-// problematic path to see the rows, isWrapped flags, and parsed matches.
-console.log("[AnyWhere Terminal] To debug hover/link wrapping, run in this console: window.__AT_DEBUG_WRAP = true");
 
 // Webview-local store for the latest theme kind from the host. `TerminalFactory`
 // reads this via the getter for each render. Default to `dark` (matches the
@@ -524,20 +519,19 @@ function requestSplitSession(direction: "horizontal" | "vertical", sourceTabId: 
 }
 
 function updateTabBar(): void {
-  // Every route a pane arrives or leaves by ends in a redraw: the region's own
-  // offers, the `+` button, a split, a close, a tree push. Deciding the region at
-  // selection alone left it standing over the terminal it had just opened. Ahead
-  // of the tab-bar check, because the region does not depend on that element
-  // (round-2 suggestion).
-  tabBarScope?.syncEmptyScope();
+  if (tabBarScope) {
+    tabBarScope.redraw();
+  } else {
+    drawTabBar();
+  }
+}
+
+function drawTabBar(scopedData?: TabBarData): void {
   const tabBarEl = document.getElementById("tab-bar");
   if (!tabBarEl) {
     return;
   }
-  // Built once and read twice: the bar draws `tabs`, and the chip's badge counts
-  // what the same pass dropped. Calling it again for the count would be a second
-  // filter to keep in step.
-  const data = buildTabBarData(store, tabBarScope?.effectiveScope());
+  const data = scopedData ?? buildTabBarData(store);
   renderTabBar({
     tabBarEl,
     terminals: data.tabs,
@@ -1274,7 +1268,7 @@ function handleInit(msg: InitMessage): void {
         navigationController.dispatch((catalog, state) => selectNavigationOwner(catalog, state, owner));
       },
       source: () => store,
-      render: () => updateTabBar(),
+      render: drawTabBar,
       revalidatePresence: () => worktreeController?.revalidateVisibility(),
       showEmptyScope,
     });

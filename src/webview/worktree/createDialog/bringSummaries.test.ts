@@ -1,11 +1,7 @@
+// @vitest-environment node
+
 // src/webview/worktree/createDialog/bringSummaries.test.ts — The flat row list,
 // what survives a reminted offer, and the sentences that summarise both.
-//
-// NO environment pragma. `vitest.config.mts` sets no environment and no match
-// rule, so the node default applies and `document` is undefined here — a DOM
-// reference creeping into `bringSummaries.ts` throws in whichever function
-// holds it rather than passing quietly under the dialog suite's jsdom (OBL-3).
-// Every export is exercised for that reason as much as for its assertion.
 
 import { describe, expect, it } from "vitest";
 import type { ProvisionEntry, ProvisionSetupStep } from "../../../types/messages";
@@ -34,12 +30,6 @@ function model(over: Partial<Model> = {}): Model {
 }
 
 const idsOf = (rows: readonly BringRow[]): string[] => rows.map((r) => r.id);
-
-describe("the module is headless", () => {
-  it("has no DOM to reach for", () => {
-    expect(typeof globalThis.document).toBe("undefined");
-  });
-});
 
 describe("the flat row list", () => {
   it("offers one row per item, entries before setup steps", () => {

@@ -44,8 +44,8 @@ export interface PresenceDepsOptions {
   };
   /** Where the vault keeps a Claude session, by id. */
   sessionPath?(sessionId: string): Promise<string | null>;
-  /** Every vault session, indexed once per rebuild for cwd fallbacks. */
-  listSessions?(): Promise<readonly VaultSessionEntry[]>;
+  /** Fresh sessions for one agent, indexed once per rebuild for cwd fallbacks. */
+  listSessions?(agent: VaultAgentId): Promise<readonly VaultSessionEntry[]>;
   /** A standing terminal-bound report, such as OpenCode's session id. */
   reportedSession?(paneId: string): { agent: VaultAgentId; entryId: string } | undefined;
   /**
@@ -170,24 +170,20 @@ export function createPresenceProjectorDeps(options: PresenceDepsOptions): Prese
       let reading: Promise<ProcessTableReading> | undefined;
       const processTable = () => (reading ??= table.open());
 
-      // The vault is a full multi-agent read, so every pane in this rebuild
-      // shares one lazily-built newest-session-per-agent-and-cwd index.
-      let sessionsRead: Promise<Map<string, string>> | undefined;
-      const newestUnderCwd = (): Promise<Map<string, string>> => {
-        sessionsRead ??= (async () => {
-          const newest = new Map<string, string>();
-          const modified = new Map<string, number>();
-          for (const entry of (await options.listSessions?.()) ?? []) {
-            const key = `${entry.agent}\u0000${path.resolve(entry.cwd)}`;
-            const previous = modified.get(key);
-            if (previous === undefined || entry.modified > previous) {
-              modified.set(key, entry.modified);
-              newest.set(key, entry.id);
-            }
+      const sessions = new Map<VaultAgentId, Promise<Map<string, VaultSessionEntry>>>();
+      const newestUnderCwd = async (agent: VaultAgentId) => {
+        const newest = new Map<string, VaultSessionEntry>();
+        for (const entry of (await options.listSessions?.(agent)) ?? []) {
+          if (entry.agent !== agent) {
+            continue;
           }
-          return newest;
-        })();
-        return sessionsRead;
+          const cwd = path.resolve(entry.cwd);
+          const previous = newest.get(cwd);
+          if (!previous || entry.modified > previous.modified) {
+            newest.set(cwd, entry);
+          }
+        }
+        return newest;
       };
 
       // One resolve-and-stat per session id per rebuild, not per pane that
@@ -205,7 +201,9 @@ export function createPresenceProjectorDeps(options: PresenceDepsOptions): Prese
         ...(options.listSessions
           ? {
               async sessionUnderCwd(agent: VaultAgentId, cwd: string): Promise<string | undefined> {
-                return (await newestUnderCwd()).get(`${agent}\u0000${cwd}`);
+                const pending = sessions.get(agent) ?? newestUnderCwd(agent);
+                sessions.set(agent, pending);
+                return (await pending).get(cwd)?.id;
               },
             }
           : {}),

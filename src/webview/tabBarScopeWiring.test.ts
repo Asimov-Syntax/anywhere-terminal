@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAIN_TERMINAL_OWNER, type TerminalOwner } from "./navigation/TerminalNavigationState";
 import type { PaneReport } from "./paneAttribution";
 import { createLeaf, type SplitNode } from "./SplitModel";
-import { buildTabBarData, renderTabBar } from "./TabBarUtils";
+import * as tabBarUtils from "./TabBarUtils";
 import { type TabBarScopeWiring, wireTabBarScope } from "./tabBarScopeWiring";
 import type { WorktreeInfo, WorktreeTree } from "./worktree/worktreeViewTypes";
 
@@ -75,10 +75,9 @@ function surface(): Surface {
   let presenceRevalidations = 0;
   let seam!: TabBarScopeWiring;
 
-  const draw = (): void => {
-    seam.syncEmptyScope();
-    const data = buildTabBarData(source, seam.effectiveScope());
-    renderTabBar({
+  const draw = () => seam.redraw();
+  const render = (data: tabBarUtils.TabBarData): void => {
+    tabBarUtils.renderTabBar({
       tabBarEl,
       terminals: data.tabs,
       activeTabId: null,
@@ -97,9 +96,9 @@ function surface(): Surface {
       draw();
     },
     source: () => source,
-    render: () => {
+    render: (data) => {
       renders += 1;
-      draw();
+      render(data);
     },
     revalidatePresence: () => {
       presenceRevalidations += 1;
@@ -179,9 +178,8 @@ describe("tab-bar owner projection wiring", () => {
   it("never dispatches owner navigation from tree, presence, or render projections", () => {
     const s = surface();
     s.push({ placement: new Map([["main", LINKED_ID]]), waiting: new Set(["main"]) });
-    s.seam.effectiveScope();
     s.seam.chip(1);
-    s.seam.syncEmptyScope();
+    s.draw();
     expect(s.navigationIntents).toEqual([]);
   });
 
@@ -192,6 +190,29 @@ describe("tab-bar owner projection wiring", () => {
     const rendered = s.renders;
     s.push({ placement: new Map([["linked", "/wrong"]]), waiting: new Set(["main"]) });
     expect(s.renders).toBe(rendered);
+  });
+
+  it("builds once per redraw and uses fresh data on the next redraw", () => {
+    const build = vi.spyOn(tabBarUtils, "buildTabBarData");
+    try {
+      const s = surface();
+      build.mockClear();
+      s.setOwner({ kind: "linked", id: LINKED_ID });
+      expect(build).toHaveBeenCalledTimes(1);
+      expect(s.tabs()).toEqual(["linked"]);
+
+      build.mockClear();
+      s.push({ placement: new Map(), waiting: new Set(["main"]) });
+      expect(build).toHaveBeenCalledTimes(1);
+      expect(s.chip()?.querySelector(".tab-scope-badge")?.textContent).toBe("1");
+
+      build.mockClear();
+      s.push();
+      expect(build).toHaveBeenCalledTimes(1);
+      expect(s.chip()?.querySelector(".tab-scope-badge")).toBeNull();
+    } finally {
+      build.mockRestore();
+    }
   });
 
   it("revalidates presence when the active owner crosses main/linked", () => {

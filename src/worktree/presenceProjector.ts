@@ -713,6 +713,7 @@ export function createPresenceProjector(deps: PresenceProjectorDeps): PresencePr
     state: PaneState,
     snapshot: ResolutionSnapshot,
     failures: Map<PresenceDegradation["source"], string>,
+    directoryReads: Promise<void>[],
   ): Promise<ProvenIdentity | undefined> {
     // Standing reports are checked before the cache: they can arrive or change
     // while the pane's pid and cwd remain fixed.
@@ -760,18 +761,17 @@ export function createPresenceProjector(deps: PresenceProjectorDeps): PresencePr
     });
 
     if (outcome.kind === "proven") {
-      const guessed =
-        outcome.entryId !== undefined || pane.cwd === undefined || outcome.agent === REGISTRY_AGENT
-          ? undefined
-          : await snapshot.sessionUnderCwd?.(outcome.agent, deps.normalize(pane.cwd));
-      const entryId = outcome.entryId ?? guessed;
-      state.proven = {
+      const identity: ProvenIdentity = {
         agent: outcome.agent,
         source: outcome.source,
-        entryId,
+        entryId: outcome.entryId,
         name: outcome.name,
-        evidence: guessed !== undefined ? "directory" : outcome.evidence,
+        evidence: outcome.evidence,
       };
+      if (identity.entryId === undefined && pane.cwd !== undefined && identity.agent !== REGISTRY_AGENT) {
+        directoryReads.push(matchDirectory(identity, pane.cwd, snapshot));
+      }
+      state.proven = identity;
       state.provenPtyPid = pane.ptyPid;
       state.provenCwd = pane.cwd;
       return state.proven;
@@ -788,6 +788,14 @@ export function createPresenceProjector(deps: PresenceProjectorDeps): PresencePr
     state.provenPtyPid = pane.ptyPid;
     state.provenCwd = pane.cwd;
     return undefined;
+  }
+
+  async function matchDirectory(identity: ProvenIdentity, cwd: string, snapshot: ResolutionSnapshot): Promise<void> {
+    const entryId = await snapshot.sessionUnderCwd?.(identity.agent, deps.normalize(cwd)).catch(() => undefined);
+    if (entryId !== undefined) {
+      identity.entryId = entryId;
+      identity.evidence = "directory";
+    }
   }
 
   /**
@@ -1030,6 +1038,8 @@ export function createPresenceProjector(deps: PresenceProjectorDeps): PresencePr
     // row, never a second one labelled "other window" (D3).
     const claimed = new Map<string, string>();
     const produced: ProducedRow[] = [];
+    const identified: Array<{ pane: Pane; state: PaneState; identity?: ProvenIdentity }> = [];
+    const directoryReads: Promise<void>[] = [];
 
     for (const pane of panes) {
       let state = states.get(pane.paneId);
@@ -1048,7 +1058,13 @@ export function createPresenceProjector(deps: PresenceProjectorDeps): PresencePr
       // would spend a process-table read on a row the report already decided,
       // and would record that read's degradation against a row it did not
       // choose (.reviews/round-1.md W5).
-      const identity = await identify(pane, state, snapshot, failures);
+      const identity = await identify(pane, state, snapshot, failures, directoryReads);
+      identified.push({ pane, state, identity });
+    }
+
+    // Overlap independent stores, but settle claims and stamp rows in pane order.
+    await Promise.all(directoryReads);
+    for (const { pane, state, identity } of identified) {
       if (identity?.entryId !== undefined) {
         claimed.set(identity.entryId, pane.paneId);
       }

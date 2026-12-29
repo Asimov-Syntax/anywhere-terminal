@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAll, __setAppRoot, __setWorkspaceFolders } from "../test/__mocks__/vscode";
 import { sessionStorageMock } from "../test/sessionMocks";
 import type { LiveEditorPanelsRecord, SessionSnapshotMetadata, SessionSnapshotsIndex } from "./SessionSnapshot";
+import { SNAPSHOT_MAX_AGE_MS, SNAPSHOT_MAX_BUFFER_BYTES, SNAPSHOT_MAX_COUNT } from "./sessionSnapshotEviction";
 
 vi.mock("../pty/processCwd", async () => (await import("../test/sessionMocks")).processCwdMock());
 vi.mock("../pty/PtyManager", async () => (await import("../test/sessionMocks")).ptyManagerMock());
@@ -97,6 +98,67 @@ describe("SessionManager.hydrateFromSnapshots", () => {
     const all = sm.consumeSnapshotsForLocation("sidebar");
     expect(new Set(all.map((s) => s.metadata.sessionId))).toEqual(new Set(["S1", "orphan_X"]));
     expect(storage.dropBuffer).not.toHaveBeenCalledWith("orphan_X");
+    sm.dispose();
+  });
+
+  describe("evicted entries whose buffer is still on disk", () => {
+    const expired = () => Date.now() - SNAPSHOT_MAX_AGE_MS - 1;
+
+    function hydrate(entries: SessionSnapshotMetadata[], extraBuffers: Record<string, string> = {}) {
+      const buffers = Object.fromEntries(entries.map((e) => [e.sessionId, `BUF ${e.sessionId}`]));
+      const storage = makeStorageMock({ buffers: { ...buffers, ...extraBuffers } });
+      const sm = new SessionManager(undefined, { restoreEnabled: true, storage: storage as any });
+      sm.hydrateFromSnapshots({ version: 1, entries: Object.fromEntries(entries.map((e) => [e.sessionId, e])) });
+      const restored = sm.consumeSnapshotsForLocation("sidebar").map((s) => s.metadata.sessionId);
+      sm.dispose();
+      return { restored, storage };
+    }
+
+    it("does not bring back an expired or oversized session, and unlinks its buffer", () => {
+      const { restored, storage } = hydrate([
+        meta("fresh"),
+        meta("old", { snapshotAt: expired(), shellExited: true, exitCode: 1 }),
+        meta("big", { bufferBytes: SNAPSHOT_MAX_BUFFER_BYTES + 1 }),
+      ]);
+      expect(restored).toEqual(["fresh"]);
+      expect(storage.dropBuffer).toHaveBeenCalledWith("old");
+      expect(storage.dropBuffer).toHaveBeenCalledWith("big");
+    });
+
+    it("does not bring back the oldest session past the count cap", () => {
+      const now = Date.now();
+      const entries = Array.from({ length: SNAPSHOT_MAX_COUNT + 1 }, (_, i) => meta(`S${i}`, { snapshotAt: now - i }));
+      const { restored, storage } = hydrate(entries);
+      expect(restored).toHaveLength(SNAPSHOT_MAX_COUNT);
+      expect(restored).not.toContain(`S${SNAPSHOT_MAX_COUNT}`);
+      expect(storage.dropBuffer).toHaveBeenCalledWith(`S${SNAPSHOT_MAX_COUNT}`);
+    });
+
+    it("does not bring back any pane of an evicted split group", () => {
+      const { restored } = hydrate([
+        meta("root", { snapshotAt: expired() }),
+        meta("pane", { snapshotAt: expired(), isSplitPane: true, rootTabId: "root" }),
+      ]);
+      expect(restored).toEqual([]);
+    });
+
+    it("still reconstructs a buffer the index never mentioned", () => {
+      const { restored } = hydrate([meta("old", { snapshotAt: expired() })], { orphan: "ORPHAN" });
+      expect(restored).toEqual(["orphan"]);
+    });
+  });
+
+  it("keeps an indexed session's own metadata when only the first buffer read fails", () => {
+    const storage = makeStorageMock({ buffers: { S1: "BUF1" } });
+    storage.readBufferFile.mockReturnValueOnce(null);
+    const sm = new SessionManager(undefined, { restoreEnabled: true, storage: storage as any });
+    sm.hydrateFromSnapshots({
+      version: 1,
+      entries: { S1: meta("S1", { viewLocation: "panel", shellExited: true, exitCode: 137 }) },
+    });
+    const [snap] = sm.consumeSnapshotsForLocation("panel");
+    expect(snap.buffer).toBe("BUF1");
+    expect(snap.metadata).toMatchObject({ shellExited: true, exitCode: 137, shell: "/bin/zsh" });
     sm.dispose();
   });
 

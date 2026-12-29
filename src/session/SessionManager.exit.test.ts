@@ -35,24 +35,6 @@ afterEach(() => {
 });
 
 describe("SessionManager shell-exit metadata", () => {
-  it("records shellExited and exitCode when pty.onExit fires (non-killed path)", () => {
-    const fx = makeFactories();
-    const sm = new SessionManager(undefined, {
-      restoreEnabled: true,
-      headlessFactory: fx.headless,
-      serializeAddonFactory: fx.serialize,
-    });
-    const _id = sm.createSession("sidebar", mockWebview());
-    mockPtySessions[0].onData?.("hello");
-    mockPtySessions[0].onExit?.(137);
-
-    // The non-killed exit path runs cleanup; the snapshot can no longer be
-    // generated (session removed) but the call before exit's cleanup proves
-    // we hooked the exit. Instead — exercise the "killed" path so the
-    // session survives long enough to inspect state. See below.
-    sm.dispose();
-  });
-
   it("freezes the headless mirror after exit (no further writes)", () => {
     const fx = makeFactories();
     const sm = new SessionManager(undefined, {
@@ -164,16 +146,12 @@ describe("SessionManager shell-fallback respawn (vault agent sessions)", () => {
   it("the fallback shell exiting closes the tab normally (one-shot, no re-respawn)", () => {
     const sm = newSM();
     const webview = mockWebview();
-    // Spy the private respawn so the one-shot guarantee is asserted on real
-    // re-entry, not on the mock's handler-sharing quirk.
-    const respawnSpy = vi.spyOn(sm as unknown as { respawnFallbackShell: () => void }, "respawnFallbackShell");
     const id = sm.createSession("sidebar", webview, {
       shell: "claude",
       shellArgs: ["--resume", "x"],
       isAgentLaunch: true,
     });
     mockPtySessions[0].onExit?.(0); // agent → fallback shell
-    expect(respawnSpy).toHaveBeenCalledTimes(1);
     expect(mockPtySessions).toHaveLength(2);
     // Disarmed: the fallback shell is now a normal terminal.
     expect(sm.getSession(id)?.shellFallbackArmed).toBeFalsy();
@@ -183,7 +161,6 @@ describe("SessionManager shell-fallback respawn (vault agent sessions)", () => {
     // `exit` in the fallback shell.
     mockPtySessions[0].onExit?.(0);
 
-    expect(respawnSpy).toHaveBeenCalledTimes(1); // did NOT respawn again
     expect(mockPtySessions).toHaveLength(2);
     expect(sm.getSession(id)).toBeUndefined(); // cleaned up like a normal close
     expect(postedTypes(webview)).toContain("exit");

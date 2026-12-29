@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/release.sh — atomic release: bump → verify → commit → tag → publish → push
+# scripts/release.sh — atomic release: bump → build → test → commit → tag → publish → push
 #
 # Usage:
 #   bash scripts/release.sh <version>          # publish to both VSCE + OVSX
@@ -36,9 +36,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 # 1. Refuse to run on a dirty working tree.
-if [[ -n "$(git status --porcelain)" ]]; then
+#    Assigned on its own line so a failing git aborts instead of reading as clean.
+TREE_STATUS=$(git status --porcelain)
+if [[ -n "$TREE_STATUS" ]]; then
   echo "error: working tree is not clean — commit or stash first" >&2
-  git status --short >&2
+  echo "$TREE_STATUS" >&2
   exit 1
 fi
 
@@ -64,11 +66,29 @@ else
   npm version "$VERSION" --no-git-tag-version >/dev/null
 fi
 
-# 5. Verify build before publishing anything.
-echo "info: running typecheck + tests + package build"
-pnpm check-types
+# 5. Build the VSIX that will be published, before anything is committed.
+#    vsce runs vscode:prepublish (`pnpm package`): typecheck, lint, production
+#    build and the bundle gates.
+VSIX="anywhere-terminal-$VERSION.vsix"
+echo "info: building $VSIX"
+rm -f anywhere-terminal-*.vsix
+vsce package --no-dependencies
+if [[ ! -f "$VSIX" ]]; then
+  echo "error: expected $VSIX but it was not produced" >&2
+  exit 1
+fi
+
+# The lint step rewrites src/ after the typecheck, so a rewrite here means the
+# VSIX holds code that no commit has and that was never typechecked.
+DRIFT=$(git status --porcelain -- . ':(exclude)package.json')
+if [[ -n "$DRIFT" ]]; then
+  echo "error: the build changed the working tree — review and commit, then re-run" >&2
+  echo "$DRIFT" >&2
+  exit 1
+fi
+
+echo "info: running unit tests"
 pnpm test:unit
-pnpm package
 
 # 6. Commit the bumped package.json + CHANGELOG together. Idempotent: if
 #    the user pre-committed both files (or a previous run made the commit
@@ -81,16 +101,7 @@ else
 fi
 git tag "v$VERSION"
 
-# 7. Package the VSIX.
-rm -f anywhere-terminal-*.vsix
-vsce package --no-dependencies
-VSIX="anywhere-terminal-$VERSION.vsix"
-if [[ ! -f "$VSIX" ]]; then
-  echo "error: expected $VSIX but it was not produced" >&2
-  exit 1
-fi
-
-# 8. Publish to the chosen target(s).
+# 7. Publish to the chosen target(s).
 if [[ "$TARGET" == "both" || "$TARGET" == "vsce" ]]; then
   echo "info: publishing $VSIX to VSCE marketplace"
   vsce publish --packagePath "$VSIX"
@@ -100,7 +111,7 @@ if [[ "$TARGET" == "both" || "$TARGET" == "ovsx" ]]; then
   ovsx publish "$VSIX"
 fi
 
-# 9. Push commit + tag last, so a failed publish doesn't leave a dangling tag remote.
+# 8. Push commit + tag last, so a failed publish doesn't leave a dangling tag remote.
 echo "info: pushing commit + tag"
 git push
 git push origin "v$VERSION"

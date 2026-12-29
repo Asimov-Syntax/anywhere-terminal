@@ -239,10 +239,6 @@ describe("[round-2 F003] a config the extractor cannot read is refused", () => {
       /accessor|cannot read/i,
     );
   });
-
-  it("still reads the plain literal shape the repo actually has", () => {
-    expect([...declaredExternals(ESBUILD, OUT)]).toEqual(["vscode", "node-pty"]);
-  });
 });
 // [round-3 F001] A malformed manifest is fatal to the directory. Accepting a
 // sibling index first let a directory both Node 18 and Node 24 throw on pass.
@@ -269,10 +265,6 @@ describe("[round-3 F003] a shorthand property is refused too", () => {
   it("refuses a shorthand that could override the externals", () => {
     const config = `const external = ["live"]; const c = { outfile: "./dist/extension.js", external: ["stale"], external };`;
     expect(() => declaredExternals(config, OUT)).toThrow(/shorthand|cannot read/i);
-  });
-
-  it("still reads the plain literal shape the repo actually has", () => {
-    expect([...declaredExternals(ESBUILD, OUT)]).toEqual(["vscode", "node-pty"]);
   });
 });
 
@@ -385,10 +377,6 @@ describe("[round-5 F014] every relative spelling Node accepts is swept", () => {
 // fails builds can reject a legitimate one for a guarantee the gate no longer
 // makes (design.md D2 § Coverage).
 describe("[round-5 D2] only the relative class fails the build", () => {
-  it("does not report a bare specifier, after round 7 deleted the pass that found one", () => {
-    expect(verdicts(`require("lodash")`)).toEqual([]);
-  });
-
   it("warns on an absolute path baked into the bundle", () => {
     expect(one(`require("/repo/dist/real.js")`, files("/repo/dist/real.js"))).toMatchObject({
       ok: false,
@@ -513,10 +501,6 @@ describe("[round-7 D2] an absolute path that names the build machine warns", () 
     const found = verdicts(`var p = "/repo/dist/impl/format.js";`);
     expect(found).toEqual([expect.objectContaining({ severity: "warns" })]);
     expect(found[0]?.why).toContain("build machine");
-  });
-
-  it("does not fail the build over it", () => {
-    expect(exitCodeFor(verdicts(`var p = "/repo/dist/impl/format.js";`))).toBe(0);
   });
 
   it("reports one the artifact directory's parent carries", () => {

@@ -34,18 +34,18 @@ Single atomic command — `scripts/release.sh` bumps, verifies, commits, tags, p
    1. Validate the version format and refuse if tag `v0.9.0` already exists.
    2. Verify the CHANGELOG section is present.
    3. Bump `package.json` (only if it isn't already at the target version).
-   4. Run `pnpm check-types`, `pnpm test:unit`, `pnpm package`.
+   4. Build the VSIX once. `vsce package` runs `pnpm package` (typecheck, lint, production build, bundle gates). Stop if the build changed any file besides `package.json`. Then run `pnpm test:unit`.
    5. Commit `package.json + CHANGELOG.md` as `chore: release v0.9.0` and create the `v0.9.0` tag.
-   6. Build the VSIX and publish to the chosen marketplace(s).
+   6. Publish that same VSIX to the chosen marketplace(s).
    7. Push the release commit and the tag (only after publish succeeds, so a failed publish does not leave a dangling remote tag).
 
 ## If something fails mid-release
 
-- **Pre-publish failures** (typecheck, tests, build) — fix locally and re-run. Nothing was committed yet (the commit happens after build passes).
-- **Publish failure after commit/tag** — the commit and tag exist locally but were not pushed yet. Either re-run the script (it will skip the bump since the version already matches) or `git reset --hard HEAD~1 && git tag -d v0.9.0` to undo and start over.
-- **Already pushed but only one marketplace published** — re-run with the marketplace-specific target (`pnpm release 0.9.0 ovsx`) to fill the gap.
+- **Pre-publish failures** (typecheck, build, tests) — nothing was committed yet, but `package.json` is already bumped. Run `git checkout package.json`, fix and commit the cause, then re-run.
+- **Publish failure after commit/tag** — the commit and tag exist locally but were not pushed yet. The script refuses to re-run while the tag exists, so either publish the VSIX it already built (`vsce publish --packagePath anywhere-terminal-0.9.0.vsix`, `ovsx publish anywhere-terminal-0.9.0.vsix`) and then push the commit and tag, or, if neither marketplace has the version, undo with `git tag -d v0.9.0 && git reset --hard HEAD~1` and start over.
+- **Only one marketplace has it** — publish the same VSIX to the other one with the command above. A published version cannot be replaced, so never rebuild it.
 
 ## Don't do this
 
-- Don't manually run `vsce publish` or `ovsx publish` without going through the script — you'll skip the CHANGELOG/tag/commit guarantees.
+- Don't manually run `vsce publish` or `ovsx publish` without going through the script, except to finish a failed publish as above — you'll skip the CHANGELOG/tag/commit guarantees.
 - Don't manually edit the `version` field in `package.json` and then run the release script unless you pass the exact same version as the argument. The script will detect the mismatch via the CHANGELOG check, but it's clearer to leave the bump to the script.

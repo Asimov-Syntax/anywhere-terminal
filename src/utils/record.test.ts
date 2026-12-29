@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asRecord, isRecord } from "./record";
+import { asRecord, asRecordOrParseJson, isRecord } from "./record";
 
 describe("isRecord", () => {
   it("accepts non-null, non-array objects without restricting their prototype", () => {
@@ -21,5 +21,19 @@ describe("asRecord", () => {
     const value = { key: "value" };
     expect(asRecord(value)).toBe(value);
     expect(asRecord([])).toBeUndefined();
+  });
+});
+
+describe("asRecordOrParseJson", () => {
+  it("accepts both already-decoded and JSON-encoded objects", () => {
+    const value = { key: "value" };
+    expect(asRecordOrParseJson(value)).toBe(value);
+    expect(asRecordOrParseJson(JSON.stringify(value))).toEqual(value);
+  });
+
+  it("rejects arrays, malformed JSON, null, and primitives", () => {
+    for (const value of [[], "[]", "{", null, "null", undefined, true, "true", 1, "1", '"text"']) {
+      expect(asRecordOrParseJson(value)).toBeUndefined();
+    }
   });
 });

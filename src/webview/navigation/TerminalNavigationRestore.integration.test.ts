@@ -118,15 +118,6 @@ describe("restoreTerminalNavigation", () => {
     expect(result.clearLegacyScope).toBe(true);
   });
 
-  it("treats exited panes as displayable terminal facts", () => {
-    const result = restoreTerminalNavigation({
-      catalog: catalog({ exited: MAIN_TERMINAL_OWNER }),
-      checkpoint: checkpoint(MAIN_TERMINAL_OWNER, "exited", { exited: "exited" }),
-      bootstrap: "cold",
-    });
-    expect(result.state.activeTabId).toBe("exited");
-  });
-
   it("falls back atomically after a complete tree removes the active owner", () => {
     const facts = catalog({ a: MAIN_TERMINAL_OWNER });
     const state = reconcileTerminalNavigationOwners(

@@ -211,37 +211,6 @@ export class WorktreeView {
     this.tree.applyAt(this.ceilingClock.now());
   }
 
-  /**
-   * The window's asked-once roster set.
-   *
-   * Exposed rather than kept private: "at most one request per row and session"
-   * is a claim about the WINDOW, so any future surface that draws agent rows
-   * shares this one rather than constructing a second (design.md D6).
-   */
-  rosterRequests(): RosterRequests {
-    return this.rosters;
-  }
-
-  /**
-   * Put focus on a worktree's row, or on the tree itself when that row is not
-   * drawn — a filtered-out row must not leave focus on `<body>`.
-   */
-  focusWorktree(worktreeId: string): void {
-    const rows = this.nav.navRows();
-    // The tree's own tab stop is the fallback, not the container: the container
-    // is not focusable, so focusing it would leave focus on `<body>` and the
-    // keyboard user back at the top of the document.
-    const target =
-      rows.find((r) => r.dataset.worktreeId === worktreeId) ??
-      rows.find((r) => this.nav.keyOf(r) === this.nav.focusedKey()) ??
-      rows[0];
-    if (target === undefined) {
-      this.element.focus();
-      return;
-    }
-    this.nav.focusRow(target);
-  }
-
   private activeOwner(): TerminalOwner {
     return this.deps.activeOwner?.() ?? MAIN_TERMINAL_OWNER;
   }

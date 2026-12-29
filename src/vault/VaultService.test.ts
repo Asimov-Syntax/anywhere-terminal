@@ -75,6 +75,36 @@ describe("VaultService.list: aggregation", () => {
     expect(entries.map((e) => e.id)).toEqual(["codex:x1", "opencode:o1", "claude:c1"]);
   });
 
+  it("lists only the requested store fresh without changing the cached snapshot", async () => {
+    const codex = vi.fn(async () => result([entry("codex", "old", 1)]));
+    const readers = makeReaders({ codex });
+    const svc = new VaultService({ readers });
+    const cached = await svc.refresh();
+    codex.mockResolvedValueOnce(result([entry("codex", "new", 2)]));
+
+    const fresh = await svc.list("codex");
+
+    expect(fresh.entries.map((e) => e.id)).toEqual(["codex:new"]);
+    expect(codex).toHaveBeenLastCalledWith(undefined, undefined);
+    for (const [agent, reader] of Object.entries(readers)) {
+      expect(reader).toHaveBeenCalledTimes(agent === "codex" ? 2 : 1);
+    }
+    expect(svc.listCached()).toEqual(cached);
+  });
+
+  it("isolates a failing agent from other simultaneous fresh lists", async () => {
+    const readers = makeReaders({
+      codex: () => {
+        throw new Error("reader failed");
+      },
+      opencode: async () => result([entry("opencode", "s", 2)]),
+    });
+    const svc = new VaultService({ readers });
+    const [failed, healthy] = await Promise.all([svc.list("codex"), svc.list("opencode")]);
+    expect(failed).toMatchObject({ entries: [], unreadable: { count: 1 } });
+    expect(healthy).toMatchObject({ entries: [{ id: "opencode:s" }], unreadable: { count: 0 } });
+  });
+
   it("sums unreadable across readers", async () => {
     const readers = makeReaders({
       claude: async () => result([entry("claude", "c1", 1)], 2),
