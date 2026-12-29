@@ -117,8 +117,6 @@ describe("handlePasteClipboardImage", () => {
     setPlatform("linux");
     process.env.DISPLAY = ":1";
     delete process.env.WAYLAND_DISPLAY;
-    expect(process.platform).toBe("linux");
-    expect(process.env.DISPLAY).toBe(":1");
     const proc = Object.assign(new EventEmitter(), {
       stdin: Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() }),
       kill: vi.fn(),

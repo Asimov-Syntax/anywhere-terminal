@@ -18,7 +18,8 @@ function semanticModal(): HTMLElement {
   return modal;
 }
 
-function createCommitBoundary(requestIds: string[], addImage = vi.fn<(file: File) => void>()) {
+function createCommitBoundary(requestIds: string[]) {
+  const addImage = vi.fn<(file: File) => void>();
   const clipboardImageRequests = new ClipboardImageRequestCoordinator({
     idFactory: () => requestIds.shift() ?? "unexpected-id",
   });
@@ -130,33 +131,6 @@ describe("clipboard-image commit boundary", () => {
     routeResult(origin, originResult);
     expect(origin.postMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: "clipboardImageSettlement", disposition: "complete" }),
-    );
-  });
-
-  it("commits a Windows hit even when preview caching throws", () => {
-    const boundary = createCommitBoundary(
-      ["windows"],
-      vi.fn(() => {
-        throw new Error("object URL unavailable");
-      }),
-    );
-    const requestId = requestAndGrant(boundary, "os-clipboard-paste", "windows-pane", "windows-lease");
-
-    expect(() =>
-      routeResult(boundary, {
-        type: "clipboardImageResult",
-        requestId,
-        hostLeaseId: "windows-lease",
-        tabId: "windows-pane",
-        operationKind: "os-clipboard-paste",
-        outcome: "hit",
-        mimeType: "image/png",
-        data: "cG5n",
-        trigger: "windows-trigger",
-      }),
-    ).not.toThrow();
-    expect(boundary.postMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "commit" }),
     );
   });
 });

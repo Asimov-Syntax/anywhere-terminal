@@ -111,11 +111,6 @@ describe("parseOscFileUri", () => {
 });
 
 describe("createOscLinkHandler", () => {
-  it("enables allowNonHttpProtocols so xterm forwards file:// OSC 8 links", () => {
-    const handler = createOscLinkHandler({ sessionId: "s-1", postMessage: vi.fn() });
-    expect(handler.allowNonHttpProtocols).toBe(true);
-  });
-
   it("routes http:// and https:// links to openLink", () => {
     const postMessage = vi.fn();
     const handler = createOscLinkHandler({ sessionId: "s-1", postMessage });

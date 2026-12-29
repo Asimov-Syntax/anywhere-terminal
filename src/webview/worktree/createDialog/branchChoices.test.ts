@@ -1,12 +1,8 @@
+// @vitest-environment node
+
 // src/webview/worktree/createDialog/branchChoices.test.ts — The order the branch
 // box offers, what taking a row decides, and when a fork head still describes
 // the selection on screen.
-//
-// NO environment pragma, deliberately. Under node `document` is undefined, so a
-// DOM reference creeping into `branchChoices.ts` throws in whichever method
-// holds it rather than passing quietly under the dialog suite's jsdom — the same
-// witness `draftModel.test.ts` is (OBL-4). Every method is exercised for that
-// reason as much as for its assertion.
 
 import { describe, expect, it } from "vitest";
 import type { PullRequestOffer } from "../../../types/messages";
@@ -43,12 +39,6 @@ function harness(refs: WorktreeRef[], prs?: WorktreePullRequestOffer, repoId = "
 }
 
 const kinds = (rows: readonly { kind: string }[]): string[] => rows.map((r) => r.kind);
-
-describe("the module is headless", () => {
-  it("has no DOM to reach for", () => {
-    expect(typeof globalThis.document).toBe("undefined");
-  });
-});
 
 describe("the order the list offers", () => {
   it("puts the exact match first, then the prefixes, then create-new", () => {

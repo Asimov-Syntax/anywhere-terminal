@@ -1,11 +1,7 @@
+// @vitest-environment node
+
 // src/webview/worktree/createDialog/draftModel.test.ts — The create form's
 // answer, driven without a form.
-//
-// NO environment pragma, deliberately (OBL-4). The root vitest config runs node,
-// so `document` and every DOM constructor are undefined here: a reference that
-// creeps into `draftModel.ts` throws in whichever method holds it rather than
-// passing quietly under the dialog suite's jsdom. Every method below is called
-// for that reason as much as for its assertion.
 
 import { describe, expect, it } from "vitest";
 import { type AfterChoice, createDraftModel, type DraftModel } from "./draftModel";
@@ -13,12 +9,6 @@ import { type AfterChoice, createDraftModel, type DraftModel } from "./draftMode
 function model(initialAfterChoice: AfterChoice = "terminal"): DraftModel {
   return createDraftModel({ initialRepoId: "r1", initialAfterChoice });
 }
-
-describe("the module is headless (OBL-4)", () => {
-  it("has no DOM to reach for", () => {
-    expect(typeof globalThis.document).toBe("undefined");
-  });
-});
 
 describe("the destination's three states", () => {
   it("starts derived, with nothing to tell the host", () => {

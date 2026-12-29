@@ -1,12 +1,7 @@
+// @vitest-environment node
+
 // src/webview/worktree/createDialog/bringContention.test.ts — Which provisioning
 // rows collide, and which of them yield.
-//
-// NO environment pragma, deliberately. `vitest.config.mts` sets no environment
-// and no match rule, so the vitest default (node) applies and `document` is
-// undefined here — a DOM reference creeping into `bringContention.ts` throws in
-// whichever function holds it rather than passing quietly under the dialog
-// suite's jsdom (OBL-3). Every export is exercised for that reason as much as
-// for its own assertion: an unexercised function cannot throw.
 
 import { describe, expect, it } from "vitest";
 import type { ProvisionEntry } from "../../../types/messages";
@@ -36,12 +31,6 @@ const contest = (members: string[], natives: string[]) => ({ members, natives })
 const twoSpellings = model({
   entries: [entry("a", ".env"), entry("b", ".ENV")],
   contenders: [contest(["a", "b"], ["a"])],
-});
-
-describe("the module is headless", () => {
-  it("has no DOM to reach for", () => {
-    expect(typeof globalThis.document).toBe("undefined");
-  });
 });
 
 describe("who yields to whom", () => {

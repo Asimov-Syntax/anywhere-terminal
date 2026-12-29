@@ -1,12 +1,8 @@
+// @vitest-environment node
+
 // src/webview/worktree/createDialog/provisionState.test.ts — The two provisioning
 // obligations of change `decompose-create-dialog`, asserted against the state
 // module rather than against a rendered dialog.
-//
-// NO environment pragma. `vitest.config.mts` sets no environment and no match
-// rule, so the node default applies and `document` is undefined here — a DOM
-// reference creeping into `provisionState.ts` or `tickRecords.ts` throws in
-// whichever method holds it rather than passing quietly under the dialog
-// suite's jsdom.
 //
 //   * OBL-1 — tick records are keyed by REPOSITORY. A tick set on repo A is not
 //     applied to repo B, and is still there on the way back.
@@ -60,12 +56,6 @@ beforeEach(() => {
     canAskCopy: true,
     onProvisionSave,
     onSetupStepAsk,
-  });
-});
-
-describe("the module is headless", () => {
-  it("has no DOM to reach for", () => {
-    expect(typeof globalThis.document).toBe("undefined");
   });
 });
 

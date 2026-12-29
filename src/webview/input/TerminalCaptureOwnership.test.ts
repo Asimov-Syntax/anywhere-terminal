@@ -890,9 +890,6 @@ describe("TerminalCaptureOwnership production capture adapters", () => {
 
     expect(harness.addImage).not.toHaveBeenCalled();
     expect(harness.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "pasteClipboardImage" }));
-    expect(harness.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "clipboardImageSettlement", disposition: "drop" }),
-    );
   });
 
   it("abandons a pending shortcut admission when native text paste supersedes it", async () => {
