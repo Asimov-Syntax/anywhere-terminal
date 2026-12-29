@@ -7,19 +7,17 @@
 export interface ImagePlaceholderMatch {
   /** Placeholder number N from `[Image #N]` / `[Image N]`. */
   num: number;
-  /** 0-based column of the opening `[`. */
-  startCol: number;
-  /** 0-based column of the closing `]` (inclusive). */
-  endCol: number;
+  /** 0-based string index of the opening `[`. */
+  startIdx: number;
+  /** 0-based string index of the closing `]` (inclusive). */
+  endIdx: number;
   /** The literal matched text, e.g. `[Image #3]` or `[Image 3]`. */
   raw: string;
 }
 
 /**
  * Find every `[Image #N]` / `[Image N]` placeholder on a single row of terminal
- * text. Columns are character offsets into `line` (one cell per char — a wide
- * CJK glyph before a placeholder would offset it, an accepted limitation
- * matching SubagentLinkProvider's single-row mapping).
+ * text. Indices are UTF-16 offsets into `line`, not cell columns.
  */
 export function parseImagePlaceholders(line: string): ImagePlaceholderMatch[] {
   const re = /\[Image #?(\d+)\]/g;
@@ -28,7 +26,7 @@ export function parseImagePlaceholders(line: string): ImagePlaceholderMatch[] {
   while (m !== null) {
     const num = Number.parseInt(m[1], 10);
     if (Number.isFinite(num)) {
-      out.push({ num, startCol: m.index, endCol: m.index + m[0].length - 1, raw: m[0] });
+      out.push({ num, startIdx: m.index, endIdx: m.index + m[0].length - 1, raw: m[0] });
     }
     m = re.exec(line);
   }

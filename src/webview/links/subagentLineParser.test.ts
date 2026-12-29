@@ -35,8 +35,8 @@ describe("parseSubagentHeader: agent headers match", () => {
     // "⏺ Explore(hi)" → glyph(1)+space(1) = prefix len 2; name starts at col 2,
     // ')' is the last char at index 11.
     const result = parseSubagentHeader("⏺ Explore(hi)");
-    expect(result?.startCol).toBe(2);
-    expect(result?.endCol).toBe(12);
+    expect(result?.startIdx).toBe(2);
+    expect(result?.endIdx).toBe(12);
   });
 });
 

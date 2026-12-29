@@ -482,3 +482,48 @@ describe("detectFilePathLinks: shape contract", () => {
     expect(slice).toBe(r[0].text);
   });
 });
+
+describe("detectFilePathLinks: CJK punctuation, backticks and bare media names", () => {
+  const paths = (line: string) => detectFilePathLinks(line, "posix").map((link) => link.path);
+
+  it.each([
+    ["已生成：out/voice.mp3", ["out/voice.mp3"]],
+    ["（out/voice.mp3）", ["out/voice.mp3"]],
+    ["（src/Makefile）", ["src/Makefile"]],
+    ["`out/voice.mp3`", ["out/voice.mp3"]],
+    ["见`src/app.ts:42`。", ["src/app.ts"]],
+    ["“out/a.mp3”，《out/b.mp3》。", ["out/a.mp3", "out/b.mp3"]],
+    ["src/a.ts:12，src/b.ts#L3；src/c.ts", ["src/a.ts", "src/b.ts", "src/c.ts"]],
+    ["输出 src/Makefile。", ["src/Makefile"]],
+  ])("treats surrounding punctuation as a delimiter: %s", (line, expected) => {
+    expect(paths(line)).toEqual(expected);
+  });
+
+  it.each([
+    "out/报告（终稿）.pdf",
+    "目录（旧）/a.ts",
+    "out/第1集：开始.mp4",
+    "报告（终稿）.pdf",
+  ])("keeps fullwidth punctuation that is part of the name: %s", (name) => {
+    expect(paths(`打开 ${name}`)).toEqual([name]);
+  });
+
+  it("keeps text and index consistent with the source line", () => {
+    const line = "已生成：out/voice.mp3:7，完成";
+    const [link] = detectFilePathLinks(line, "posix");
+    expect(line.slice(link.index, link.index + link.text.length)).toBe("out/voice.mp3:7");
+    expect(link.line).toBe(7);
+  });
+
+  it("does not claim a URL behind CJK punctuation", () => {
+    expect(paths("请访问：https://example.com/a.html")).toEqual([]);
+  });
+
+  it.each(["01.mp3", "配音.wav", "2026-12-29.log", "0001.JPG"])("detects bare filename %s", (name) => {
+    expect(paths(`saved ${name}`)).toEqual([name]);
+  });
+
+  it.each(["3.5s", "1.2MB", "耗时3.5s", "大小1.2MB", "3.x", "1.Setup", "*.ts", "1.2.3"])("ignores %s", (token) => {
+    expect(paths(`value ${token}`)).toEqual([]);
+  });
+});

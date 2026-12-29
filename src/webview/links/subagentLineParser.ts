@@ -38,16 +38,16 @@ export interface SubagentHeader {
   name: string;
   /** The verbatim description inside the parentheses. */
   description: string;
-  /** 0-based column of the first clickable char (the name). */
-  startCol: number;
-  /** 0-based column of the last clickable char (the closing `)`), inclusive. */
-  endCol: number;
+  /** 0-based string index of the first clickable char (the name). */
+  startIdx: number;
+  /** 0-based string index of the last clickable char (the closing `)`), inclusive. */
+  endIdx: number;
 }
 
 /**
  * Parse a single terminal row into a subagent header, or null when the row is not
  * a subagent invocation (no match, or a built-in/MCP tool name). Pure — no xterm
- * or DOM access; column offsets are indices into `lineText`.
+ * or DOM access; offsets are string indices into `lineText`.
  */
 export function parseSubagentHeader(lineText: string): SubagentHeader | null {
   const match = HEADER_RE.exec(lineText);
@@ -60,8 +60,8 @@ export function parseSubagentHeader(lineText: string): SubagentHeader | null {
   if (BUILTIN_TOOL_NAMES.has(name) || name.startsWith("mcp__")) {
     return null; // a built-in tool / MCP call, not a subagent
   }
-  const startCol = prefix.length;
+  const startIdx = prefix.length;
   // string is `prefix + name + "(" + description + ")"`; the `)` sits at:
-  const endCol = prefix.length + name.length + 1 + description.length;
-  return { name, description, startCol, endCol };
+  const endIdx = prefix.length + name.length + 1 + description.length;
+  return { name, description, startIdx, endIdx };
 }
