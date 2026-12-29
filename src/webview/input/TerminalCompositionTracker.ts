@@ -22,7 +22,7 @@ export class TerminalCompositionTracker {
   private currentOwner: EventTarget | null = null;
   private deadlineHandle: unknown | null = null;
   private generation = 0;
-  private removeInstalledListeners: (() => void) | null = null;
+  private listenerController: AbortController | null = null;
   private disposed = false;
 
   constructor(options: TerminalCompositionTrackerOptions = {}) {
@@ -85,7 +85,7 @@ export class TerminalCompositionTracker {
     if (this.disposed) {
       return () => {};
     }
-    if (this.removeInstalledListeners) {
+    if (this.listenerController) {
       throw new Error("Terminal composition tracking is already installed");
     }
 
@@ -95,19 +95,13 @@ export class TerminalCompositionTracker {
     const onBlur = (event: FocusEvent): void => this.handleOwnerBlur(event.target);
     const onVisibilityChange = (): void => this.handleVisibilityChange(documentRoot.hidden);
 
-    documentRoot.addEventListener("compositionstart", onCompositionStart);
-    documentRoot.addEventListener("compositionupdate", onCompositionUpdate);
-    documentRoot.addEventListener("compositionend", onCompositionEnd);
-    documentRoot.addEventListener("blur", onBlur, true);
-    documentRoot.addEventListener("visibilitychange", onVisibilityChange);
-
-    this.removeInstalledListeners = () => {
-      documentRoot.removeEventListener("compositionstart", onCompositionStart);
-      documentRoot.removeEventListener("compositionupdate", onCompositionUpdate);
-      documentRoot.removeEventListener("compositionend", onCompositionEnd);
-      documentRoot.removeEventListener("blur", onBlur, true);
-      documentRoot.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    this.listenerController = new AbortController();
+    const { signal } = this.listenerController;
+    documentRoot.addEventListener("compositionstart", onCompositionStart, { signal });
+    documentRoot.addEventListener("compositionupdate", onCompositionUpdate, { signal });
+    documentRoot.addEventListener("compositionend", onCompositionEnd, { signal });
+    documentRoot.addEventListener("blur", onBlur, { capture: true, signal });
+    documentRoot.addEventListener("visibilitychange", onVisibilityChange, { signal });
 
     return () => this.dispose();
   }
@@ -117,8 +111,8 @@ export class TerminalCompositionTracker {
       return;
     }
     this.disposed = true;
-    this.removeInstalledListeners?.();
-    this.removeInstalledListeners = null;
+    this.listenerController?.abort();
+    this.listenerController = null;
     this.currentOwner = null;
     this.invalidateDeadline();
   }

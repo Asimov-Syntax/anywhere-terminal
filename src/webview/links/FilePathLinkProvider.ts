@@ -25,9 +25,7 @@ function wrapDebug(): boolean {
   return Boolean((globalThis as { __AT_DEBUG_WRAP?: boolean }).__AT_DEBUG_WRAP);
 }
 function wlog(...args: unknown[]): void {
-  if (wrapDebug()) {
-    console.log("[AT/wrap]", ...args);
-  }
+  console.log("[AT/wrap]", ...args);
 }
 
 /** Dependencies for FilePathLinkProvider. */
@@ -73,6 +71,7 @@ export class FilePathLinkProvider implements ILinkProvider {
     // (manifesting as both "highlight off by one" and "File not found").
     const buf = this.terminal.buffer.active;
     const requestedIdx = bufferLineNumber - 1;
+    const debug = wrapDebug();
 
     // Soft-wrap awareness: xterm marks continuation rows of a wrapped logical
     // line with `isWrapped: true`. Without this, hovering the tail half of a
@@ -208,7 +207,9 @@ export class FilePathLinkProvider implements ILinkProvider {
       const prevText = prev.translateToString(false);
       const curText = ln.translateToString(false);
       const heuristicKind = continuationKind(prevText, curText);
-      wlog("back", { startIdx, prevLen: prevText.length, isXtermWrap, heuristicKind });
+      if (debug) {
+        wlog("back", { startIdx, prevLen: prevText.length, isXtermWrap, heuristicKind });
+      }
       if (!isXtermWrap && heuristicKind === "none") {
         break;
       }
@@ -259,7 +260,9 @@ export class FilePathLinkProvider implements ILinkProvider {
           conn = "xterm-wrap";
         } else {
           const kind = continuationKind(prevRowRaw, rawText);
-          wlog("fwd", { i, kind, rawText: rawText.slice(0, 80) });
+          if (debug) {
+            wlog("fwd", { i, kind, rawText: rawText.slice(0, 80) });
+          }
           if (kind === "none") {
             break;
           }
@@ -293,15 +296,17 @@ export class FilePathLinkProvider implements ILinkProvider {
       offset += text.length;
     }
 
-    wlog(
-      "collected rows",
-      rows.map((r, k) => ({
-        ln: r.bufferLineNumber,
-        conn: collected[k]?.conn,
-        indentDropped: r.indentDropped,
-        preview: r.text.slice(0, 80),
-      })),
-    );
+    if (debug) {
+      wlog(
+        "collected rows",
+        rows.map((r, k) => ({
+          ln: r.bufferLineNumber,
+          conn: collected[k]?.conn,
+          indentDropped: r.indentDropped,
+          preview: r.text.slice(0, 80),
+        })),
+      );
+    }
 
     if (rows.length === 0) {
       callback(undefined);
@@ -314,10 +319,14 @@ export class FilePathLinkProvider implements ILinkProvider {
       return;
     }
 
-    wlog("fullText", fullText.length, JSON.stringify(fullText.slice(0, 200)));
+    if (debug) {
+      wlog("fullText", fullText.length, JSON.stringify(fullText.slice(0, 200)));
+    }
 
     const parsed = detectFilePathLinks(fullText, this.platform);
-    wlog("parsed", parsed);
+    if (debug) {
+      wlog("parsed", parsed);
+    }
     if (parsed.length === 0) {
       callback(undefined);
       return;
@@ -361,16 +370,18 @@ export class FilePathLinkProvider implements ILinkProvider {
           start: { x: cells.start + 1, y: bufferLineNumber },
           end: { x: cells.end + 1, y: bufferLineNumber },
         };
-        wlog("emit link", {
-          path: p.path,
-          row: bufferLineNumber,
-          matchStart,
-          matchEnd,
-          rowStart,
-          rowEnd,
-          indentDropped,
-          range,
-        });
+        if (debug) {
+          wlog("emit link", {
+            path: p.path,
+            row: bufferLineNumber,
+            matchStart,
+            matchEnd,
+            rowStart,
+            rowEnd,
+            indentDropped,
+            range,
+          });
+        }
         const link: ILink = {
           // `text` carries the FULL matched string even when this segment only
           // covers a fragment — used by xterm's hover label fallback AND read

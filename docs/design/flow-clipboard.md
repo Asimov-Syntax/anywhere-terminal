@@ -100,7 +100,7 @@ Gated by `isPasteShortcut(event, isMac)` (`imagePasteBridge.ts:47-57`), which ac
 - macOS: **either** `metaKey` (the OS accelerator, fires a `paste` event) **or** `ctrlKey` (no `paste` event; xterm sends `\x16` natively, which OpenCode/Codex use to read the clipboard themselves).
 - Elsewhere: `ctrlKey`.
 
-After the debounce, `probeClipboardForImageBlob()` (`imagePasteBridge.ts:158-174`) reads `navigator.clipboard.read()` and returns the first `image/*` item. The result is dropped if a newer shortcut superseded this generation or the `paste` listener already handled it (`main.ts:1211-1213`).
+After the debounce, `probeClipboardForImage()` (`src/webview/imagePasteBridge.ts`) reads `navigator.clipboard.read()` and returns a `hit` with the first `image/*` blob, a `miss` if no image is present, or `unavailable` if clipboard access is blocked. The result is dropped if a newer shortcut superseded this generation or the `paste` listener already handled it (`main.ts:1211-1213`).
 
 `nativeDelivers` = macOS **Ctrl+V** (`main.ts:1196`). In that case the CLI already got the image via `\x16`, so the blob is cached for **preview only** — `handleImagePasteBlob(file, targetId, /* forward */ false)`. Forwarding would double-paste (`main.ts:1171,1217`).
 
@@ -308,7 +308,7 @@ The platform modifier is chosen once from `navigator.platform.includes("Mac")` (
 ## 6. Edge Cases
 
 1. **Clipboard API unavailable** — `getClipboardProvider()` returns `undefined`; copy still clears the selection and consumes the event (`TerminalFactory.ts:160-168`).
-2. **Clipboard permission denied** — `probeClipboardForImageBlob()` swallows the rejection and returns `null` (`imagePasteBridge.ts:170-173`).
+2. **Clipboard permission denied** — `probeClipboardForImage()` catches the rejection and returns `{ outcome: "unavailable" }` (`src/webview/imagePasteBridge.ts`).
 3. **Image over the cap** — a `blob.size` above `MAX_PASTE_IMAGE_BYTES` logs a warning and is skipped entirely, webview-side (`main.ts:1172-1175`).
 4. **Rapid repeated Ctrl+V** — the 150 ms trailing debounce plus the generation counter collapse the burst to a single clipboard read (`main.ts:1204-1227`).
 5. **Context-menu paste (no keydown)** — the `paste` listener's image branch does not gate on the dedup flag, so it is still handled (`main.ts:1243-1247`).

@@ -1,6 +1,6 @@
 import { MAIN_TERMINAL_OWNER, type TerminalOwner } from "./navigation/TerminalNavigationState";
 import type { PaneReport } from "./paneAttribution";
-import { buildTabBarData, type TabBarDataSource, type TabBarScope } from "./TabBarUtils";
+import { buildTabBarData, type TabBarData, type TabBarDataSource } from "./TabBarUtils";
 import {
   emptyOwnerProjection,
   labelForTerminalOwner,
@@ -14,7 +14,7 @@ export interface TabBarScopeWiringDeps {
   activeOwner(): TerminalOwner;
   selectOwner(owner: TerminalOwner): void;
   source(): TabBarDataSource;
-  render(): void;
+  render(data: TabBarData): void;
   revalidatePresence?: () => void;
   showEmptyScope(projection: { owner: TerminalOwner; label: string } | null): void;
 }
@@ -23,9 +23,8 @@ export interface TabBarScopeWiring {
   onSelectWorktree(worktreeId: string | null): void;
   onAttribution(report: PaneReport): void;
   applyTree(tree: WorktreeTree | null, deliver: () => void): void;
-  effectiveScope(): TabBarScope | undefined;
+  redraw(): void;
   needsPresence(): boolean;
-  syncEmptyScope(): void;
   chip(hiddenWaiting?: number): { worktreeId: string; label: string; hiddenWaiting?: number } | undefined;
 }
 
@@ -36,19 +35,6 @@ export function wireTabBarScope(deps: TabBarScopeWiringDeps): TabBarScopeWiring 
   let deliveringTree = false;
   let presenceNeeded = deps.activeOwner().kind === "linked";
 
-  const ownerLabel = (): string | null => {
-    const owner = deps.activeOwner();
-    return owner.kind === "linked" ? labelForTerminalOwner(owner, labels) : null;
-  };
-
-  const effectiveScope = (): TabBarScope | undefined => tabBarScopeForOwner(deps.activeOwner(), waiting);
-
-  const currentSignature = (): string => {
-    const source = deps.source();
-    const { hiddenWaiting } = buildTabBarData(source, effectiveScope());
-    return tabBarProjectionSignature(source, deps.activeOwner(), ownerLabel(), hiddenWaiting);
-  };
-
   const syncPresence = (): void => {
     const next = deps.activeOwner().kind === "linked";
     if (next !== presenceNeeded) {
@@ -57,13 +43,19 @@ export function wireTabBarScope(deps: TabBarScopeWiringDeps): TabBarScopeWiring 
     }
   };
 
-  const renderIfMoved = (): void => {
-    const next = currentSignature();
-    if (next === signature) {
+  const redraw = (onlyIfMoved = false): void => {
+    syncPresence();
+    const source = deps.source();
+    const owner = deps.activeOwner();
+    const data = buildTabBarData(source, tabBarScopeForOwner(owner, waiting));
+    const label = owner.kind === "linked" ? labelForTerminalOwner(owner, labels) : null;
+    const next = tabBarProjectionSignature(source, owner, label, data.hiddenWaiting);
+    if (onlyIfMoved && next === signature) {
       return;
     }
-    deps.render();
-    signature = currentSignature();
+    deps.showEmptyScope(emptyOwnerProjection(source, owner, labels));
+    signature = next;
+    deps.render(data);
   };
 
   return {
@@ -74,8 +66,7 @@ export function wireTabBarScope(deps: TabBarScopeWiringDeps): TabBarScopeWiring 
     onAttribution(report) {
       waiting = report.waiting;
       if (!deliveringTree) {
-        syncPresence();
-        renderIfMoved();
+        redraw(true);
       }
     },
 
@@ -89,19 +80,12 @@ export function wireTabBarScope(deps: TabBarScopeWiringDeps): TabBarScopeWiring 
         deliver();
       } finally {
         deliveringTree = false;
-        syncPresence();
-        renderIfMoved();
+        redraw(true);
       }
     },
 
-    effectiveScope,
+    redraw: () => redraw(),
     needsPresence: () => deps.activeOwner().kind === "linked",
-
-    syncEmptyScope() {
-      syncPresence();
-      deps.showEmptyScope(emptyOwnerProjection(deps.source(), deps.activeOwner(), labels));
-      signature = currentSignature();
-    },
 
     chip(hiddenWaiting) {
       const owner = deps.activeOwner();

@@ -74,20 +74,16 @@ function isEditableTarget(target: Element): boolean {
 
 type TerminalCaptureOwnership = "allowed" | "modal" | "editable";
 
+/**
+ * Ordered document-capture ownership policy. An active semantic modal owns
+ * globally; then real xterm DOM wins over generic editable classification.
+ */
 function terminalCaptureOwnership(target: EventTarget | null): TerminalCaptureOwnership {
   if (hasActiveSemanticModal()) {
     return "modal";
   }
   const element = eventTargetElement(target);
   return !element || isXtermCaptureTarget(element) || !isEditableTarget(element) ? "allowed" : "editable";
-}
-
-/**
- * Ordered document-capture ownership policy. An active semantic modal owns
- * globally; then real xterm DOM wins over generic editable classification.
- */
-export function allowsTerminalCapture(target: EventTarget | null): boolean {
-  return terminalCaptureOwnership(target) === "allowed";
 }
 
 export interface ClipboardImageResultHandlerOptions {

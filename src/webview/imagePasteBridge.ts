@@ -193,8 +193,3 @@ export async function probeClipboardForImage(
     return { outcome: "unavailable" };
   }
 }
-
-export async function probeClipboardForImageBlob(isModalActive: () => boolean = () => false): Promise<Blob | null> {
-  const result = await probeClipboardForImage(isModalActive);
-  return result.outcome === "hit" ? result.blob : null;
-}

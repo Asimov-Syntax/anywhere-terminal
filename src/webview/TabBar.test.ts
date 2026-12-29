@@ -736,9 +736,9 @@ describe("a scope is named wherever it is in force", () => {
   });
 
   it("chooses content from the measured space left after terminal tabs", () => {
-    expect(chooseScopeDensity(140, { full: 120, kind: 70, icon: 30 })).toBe("full");
-    expect(chooseScopeDensity(90, { full: 120, kind: 70, icon: 30 })).toBe("kind");
-    expect(chooseScopeDensity(20, { full: 120, kind: 70, icon: 30 })).toBe("icon");
+    expect(chooseScopeDensity(140, { full: 120, kind: 70 })).toBe("full");
+    expect(chooseScopeDensity(90, { full: 120, kind: 70 })).toBe("kind");
+    expect(chooseScopeDensity(20, { full: 120, kind: 70 })).toBe("icon");
   });
 
   it("rebalances when adding tabs without waiting for a viewport resize", () => {
@@ -758,12 +758,14 @@ describe("a scope is named wherever it is in force", () => {
       }
       return 0;
     });
+    const measuredDensities: (string | undefined)[] = [];
     const scrollWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
       this: HTMLElement,
     ) {
       if (!this.classList.contains("tab-scope")) {
         return 0;
       }
+      measuredDensities.push(this.dataset.density);
       return this.dataset.density === "full" ? 120 : this.dataset.density === "kind" ? 70 : 30;
     });
     try {
@@ -784,6 +786,7 @@ describe("a scope is named wherever it is in force", () => {
       deps.terminals.set("c", { name: "c" });
       renderTabBar(deps);
       expect(chip(deps.tabBarEl)?.dataset.density).toBe("icon");
+      expect(measuredDensities).toEqual(["full", "kind", "full", "kind", "full", "kind"]);
     } finally {
       clientWidth.mockRestore();
       offsetWidth.mockRestore();
