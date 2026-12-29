@@ -55,8 +55,11 @@ export interface OpenFileLinkDeps {
   ): Thenable<vscode.Uri[]>;
   /** Modal warning dialog. */
   showWarning: typeof vscode.window.showWarningMessage;
-  /** Open an editor for the given URI. */
-  showTextDocument: typeof vscode.window.showTextDocument;
+  /**
+   * Open the URI in whichever editor VS Code associates with it. Must not be
+   * `window.showTextDocument`, which rejects binary files and bypasses custom editors.
+   */
+  openEditor(uri: vscode.Uri, options?: vscode.TextDocumentShowOptions): Thenable<unknown>;
   /** Pick-one-of-many dialog used when findFiles returns multiple matches. */
   showQuickPick: typeof vscode.window.showQuickPick;
   /**
@@ -243,7 +246,7 @@ export async function openFileLink(msg: OpenFileMessage, deps: OpenFileLinkDeps)
       // Use the Directory BIT MASK rather than strict equality so a
       // symlink-to-directory (`type === FileType.Directory | FileType.SymbolicLink`)
       // is also treated as a directory. Strict equality previously slipped
-      // through as a file and `showTextDocument` would error on the directory.
+      // through as a file and `openEditor` would error on the directory.
       if ((fileStat.type & vscode.FileType.Directory) !== 0) {
         sawDirectory = true;
         trace.push(`stat(${candidate}) → directory, skip`);
@@ -446,5 +449,5 @@ export async function openFileLink(msg: OpenFileMessage, deps: OpenFileLinkDeps)
 
   const selection = buildSelection(msg.line, msg.col);
   const uri = vscode.Uri.file(resolvedFsPath);
-  await deps.showTextDocument(uri, selection ? { selection } : undefined);
+  await deps.openEditor(uri, selection ? { selection } : undefined);
 }

@@ -17,6 +17,7 @@ import { HoverPreviewController, type HoverPreviewThemeKind } from "../links/Hov
 import { HoverPreviewPopup } from "../links/HoverPreviewPopup";
 import { ImagePlaceholderLinkProvider } from "../links/ImagePlaceholderLinkProvider";
 import { createMarkdownRenderer } from "../links/markdownRenderer";
+import { createOscLinkHandler } from "../links/oscLinkHandler";
 import { PastedImageStore } from "../links/PastedImageStore";
 import { SubagentLinkProvider } from "../links/SubagentLinkProvider";
 import { SubagentPreviewPopup } from "../links/SubagentPreviewPopup";
@@ -283,6 +284,12 @@ export class TerminalFactory {
       tabStopWidth: 8,
       theme: this.themeManager.getTheme(),
       overviewRuler: { width: 10 },
+      // VS Code webviews block window.confirm / window.open, so route OSC 8
+      // hyperlinks through the extension host instead of xterm's default handler.
+      linkHandler: createOscLinkHandler({
+        sessionId: id,
+        postMessage: (msg) => this.postMessage(msg),
+      }),
     });
 
     // Load addons

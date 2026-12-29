@@ -9,6 +9,7 @@
 // See: specs/terminal-subagent-preview/spec.md; design.md D1, D2, D3.
 
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
+import { stringRangeToCellRange } from "./cellRange";
 import { parseSubagentHeader } from "./subagentLineParser";
 
 export interface SubagentLinkProviderDeps {
@@ -48,12 +49,13 @@ export class SubagentLinkProvider implements ILinkProvider {
       callback(undefined);
       return;
     }
+    const cells = stringRangeToCellRange(line, header.startIdx, header.endIdx);
     // xterm buffer ranges are 1-based with an INCLUSIVE end column (design.md D11).
     const link: ILink = {
       text: header.description,
       range: {
-        start: { x: header.startCol + 1, y: bufferLineNumber },
-        end: { x: header.endCol + 1, y: bufferLineNumber },
+        start: { x: cells.start + 1, y: bufferLineNumber },
+        end: { x: cells.end + 1, y: bufferLineNumber },
       },
       decorations: { underline: true, pointerCursor: true },
       activate: (event: MouseEvent) => {

@@ -34,6 +34,58 @@ const TRAIL_PUNCT_REGEX = /[.,;:!?]+$/;
 // inside `looksLikeFile` so the two stay in sync.
 const HAS_EXT_REGEX = /\.[A-Za-z0-9]{1,8}$/;
 
+// Extension accepted when the stem has no ASCII letter (`01.mp3`, `配音.wav`).
+// Letter-first and single-case so `3.5s`, `1.2MB` and `1.Setup` stay plain text.
+const STRICT_EXT_REGEX = /^(?:[a-z][a-z0-9]+|[A-Z][A-Z0-9]+)$/;
+
+const CJK_STOPS = "：，。；！？、";
+const CJK_OPENERS = "（「『【《〈“‘";
+const CJK_CLOSERS = "）」』】》〉”’";
+const CJK_PUNCT = `[${CJK_STOPS}${CJK_OPENERS}${CJK_CLOSERS}]`;
+const CJK_PUNCT_REGEX = new RegExp(CJK_PUNCT);
+const CJK_PUNCT_AFTER_EXT_REGEX = new RegExp(
+  String.raw`(\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,8}(?:[:#]L?\d[\d:.L-]*)?)${CJK_PUNCT}+`,
+  "g",
+);
+
+/**
+ * Blank out CJK punctuation around a path (same length, so indices stay valid).
+ * Not excluded from PATH_BODY because real filenames contain it
+ * (`out/报告（终稿）.pdf`): only leading, trailing and post-extension marks delimit.
+ */
+function maskCjkDelimiters(line: string): string {
+  if (!CJK_PUNCT_REGEX.test(line)) {
+    return line;
+  }
+  return line
+    .replace(CJK_PUNCT_AFTER_EXT_REGEX, (match: string, kept: string) => kept.padEnd(match.length, " "))
+    .replace(/[^\s'"`<>(){}[\]|]+/g, maskTokenEdges);
+}
+
+function maskTokenEdges(token: string): string {
+  const separator = token.search(/[/\\]/);
+  const headEnd = separator === -1 ? token.length : separator;
+  let start = 0;
+  for (let i = 0; i < headEnd; i++) {
+    const opener = CJK_OPENERS.indexOf(token[i]);
+    // A bracket closed within the same segment belongs to the name (`目录（旧）/a.ts`).
+    const isUnclosed = opener !== -1 && !token.slice(i + 1, headEnd).includes(CJK_CLOSERS[opener]);
+    if (isUnclosed || CJK_STOPS.includes(token[i])) {
+      start = i + 1;
+    }
+  }
+  let end = token.length;
+  while (end > start) {
+    const closer = CJK_CLOSERS.indexOf(token[end - 1]);
+    const isUnopened = closer !== -1 && !token.slice(start, end - 1).includes(CJK_OPENERS[closer]);
+    if (!isUnopened && !CJK_STOPS.includes(token[end - 1])) {
+      break;
+    }
+    end--;
+  }
+  return token.slice(start, end).padStart(end, " ").padEnd(token.length, " ");
+}
+
 function parseIntOpt(s: string | undefined): number | undefined {
   if (s === undefined) {
     return undefined;
@@ -78,7 +130,11 @@ function looksLikeFile(p: string): boolean {
   if (!m) {
     return false;
   }
-  return /[A-Za-z]/.test(m[1]);
+  const [, stem, ext] = m;
+  if (/[A-Za-z]/.test(stem)) {
+    return true;
+  }
+  return STRICT_EXT_REGEX.test(ext) && (/^\d[\d_-]*$/.test(stem) || /\p{L}/u.test(stem));
 }
 
 // Path body broadened to VS Code parity (see `design.md` D3 +
@@ -90,7 +146,8 @@ function looksLikeFile(p: string): boolean {
 // naturally included on both platforms — POSIX terminals occasionally surface
 // Windows-style paths (pasted, cat'd from log files) and clicking them is
 // what the user expects.
-const PATH_BODY = String.raw`[^\s'"<>(){}\[\]|]+`;
+// `\x60` is a backtick, which cannot appear literally inside a template literal.
+const PATH_BODY = String.raw`[^\s'"\x60<>(){}\[\]|]+`;
 
 function buildSuffixedRegex(platform: "posix" | "win32"): RegExp {
   const drive = platform === "win32" ? "(?:[A-Za-z]:)?" : "";
@@ -106,7 +163,7 @@ function buildSuffixedRegex(platform: "posix" | "win32"): RegExp {
   // matched text underlines the entire suffix instead of leaving the tail
   // unlinked.
   const suffix = String.raw`(?::(?<row1>\d+)(?:[:.](?<col1>\d+))?(?:-\d+)?|[(\[](?<row2>\d+)(?:[,:]\s*(?<col2>\d+))?[)\]]|#L?(?<row3>\d+)(?:-L?\d+)?)`;
-  const boundary = String.raw`(?<=^|[\s'"<({\[])`;
+  const boundary = String.raw`(?<=^|[\s'"\x60<({\[])`;
   // SUFFIXED regex uses a LAZY body — the broadened charset now includes `:`,
   // and a greedy body would eat `:LINE` and leave only `:COL`. Lazy lets the
   // explicit suffix grammar bite at the first viable position. Windows drive
@@ -118,8 +175,8 @@ function buildSuffixedRegex(platform: "posix" | "win32"): RegExp {
 
 function buildBareRegex(platform: "posix" | "win32"): RegExp {
   const drive = platform === "win32" ? "(?:[A-Za-z]:)?" : "";
-  const boundary = String.raw`(?<=^|[\s'"<({\[])`;
-  const after = String.raw`(?=$|[\s'"<>)}\],;])`;
+  const boundary = String.raw`(?<=^|[\s'"\x60<({\[])`;
+  const after = String.raw`(?=$|[\s'"\x60<>)}\],;])`;
   return new RegExp(`${boundary}(?<path>${drive}${PATH_BODY})${after}`, "g");
 }
 
@@ -161,9 +218,10 @@ export function detectFilePathLinks(lineText: string, platform: "posix" | "win32
   }
 
   const raw: ParsedFilePathLink[] = [];
+  const masked = maskCjkDelimiters(lineText);
 
-  collectSuffixed(platform === "win32" ? SUFFIXED_WIN32 : SUFFIXED_POSIX, lineText, raw);
-  collectBare(platform === "win32" ? BARE_WIN32 : BARE_POSIX, lineText, raw);
+  collectSuffixed(platform === "win32" ? SUFFIXED_WIN32 : SUFFIXED_POSIX, masked, raw);
+  collectBare(platform === "win32" ? BARE_WIN32 : BARE_POSIX, masked, raw);
   collectPython(PYTHON_VERBOSE_RE, lineText, raw);
   collectPython(PYTHON_COLON_RE, lineText, raw);
   collectPython(CLAUDE_LINES_RE, lineText, raw);

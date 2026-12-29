@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.22.1] — 2026-12-29
+
+### Fixed
+
+- **Clicking a media or binary file opens it.** Paths to audio, video, images, PDFs and other binary files, in terminal output or the file tree, open in VS Code's viewer or the custom editor you have installed instead of doing nothing. Text files now follow your `workbench.editorAssociations` too.
+- **Link underlines line up on lines with wide characters.** File, subagent and pasted-image links no longer shift when the line contains CJK text or emoji.
+- **File paths next to CJK punctuation or backticks are detected cleanly**, and bare names such as `01.mp3` or `配音.wav` are clickable.
+- **OSC 8 hyperlinks work.** Clicking a link printed by `ls --hyperlink`, `fd --hyperlink`, ripgrep or an AI CLI opens the web page or file, including `#L10` line targets.
+
 ## [0.22.0] — 2026-12-05
 
 ### Added

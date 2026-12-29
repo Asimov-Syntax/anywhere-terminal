@@ -12,6 +12,7 @@
 
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
 import type { OpenFileMessage, WebViewToExtensionMessage } from "../../types/messages";
+import { stringRangeToCellRange } from "./cellRange";
 import { detectFilePathLinks } from "./filePathParser";
 import type { HoverPreviewController } from "./HoverPreviewController";
 
@@ -322,6 +323,12 @@ export class FilePathLinkProvider implements ILinkProvider {
       return;
     }
 
+    const requestedLine = buf.getLine(requestedIdx);
+    if (!requestedLine) {
+      callback(undefined);
+      return;
+    }
+
     const links: ILink[] = [];
     for (const p of parsed) {
       const matchStart = p.index;
@@ -342,16 +349,17 @@ export class FilePathLinkProvider implements ILinkProvider {
         if (matchEnd < rowStart || matchStart > rowEnd) {
           continue; // no overlap on this row
         }
-        const segStartIdx = Math.max(matchStart, rowStart) - rowStart; // 0-based col within trimmed row
-        const segEndIdx = Math.min(matchEnd, rowEnd) - rowStart; // 0-based col within trimmed row, inclusive
+        const segStartIdx = Math.max(matchStart, rowStart) - rowStart; // 0-based string index within trimmed row
+        const segEndIdx = Math.min(matchEnd, rowEnd) - rowStart; // 0-based string index within trimmed row, inclusive
         // Heuristic-wrap rows had their leading indent stripped before joining;
-        // shift the segment back by that many columns so the underline lines
+        // shift the segment back by that many characters so the underline lines
         // up with the actual characters on screen.
         const indentDropped = row.indentDropped;
         // xterm.js buffer ranges are 1-based; end.x is INCLUSIVE of the last char (design.md D11).
+        const cells = stringRangeToCellRange(requestedLine, segStartIdx + indentDropped, segEndIdx + indentDropped);
         const range = {
-          start: { x: segStartIdx + indentDropped + 1, y: bufferLineNumber },
-          end: { x: segEndIdx + indentDropped + 1, y: bufferLineNumber },
+          start: { x: cells.start + 1, y: bufferLineNumber },
+          end: { x: cells.end + 1, y: bufferLineNumber },
         };
         wlog("emit link", {
           path: p.path,

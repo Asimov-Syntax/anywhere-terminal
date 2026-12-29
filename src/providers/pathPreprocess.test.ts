@@ -73,6 +73,13 @@ describe("expandTildeAndFileUri — file:// URI", () => {
     });
   });
 
+  it.each(["my-mac", "MY-MAC", "localhost"])("accepts this machine's own authority: %s", (authority) => {
+    expect(expandTildeAndFileUri(`file://${authority}/abs/file.md`, HOME, "My-Mac")).toEqual({
+      path: "/abs/file.md",
+      kind: "absolute-file-uri",
+    });
+  });
+
   it("NUL byte in decoded fsPath rejects: file:///abs/x%00.md → passthrough-malformed", () => {
     // Defense in depth: prevents log-vs-stat path mismatches if an OS layer
     // ever truncates at NUL while we log the full decoded path.

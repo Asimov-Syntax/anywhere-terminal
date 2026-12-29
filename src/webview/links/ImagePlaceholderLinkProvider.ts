@@ -10,6 +10,7 @@
 //   specs/pasted-image-preview/spec.md "Image Placeholder Detection".
 
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
+import { stringRangeToCellRange } from "./cellRange";
 import type { HoverPreviewController } from "./HoverPreviewController";
 import { parseImagePlaceholders } from "./imagePlaceholderParser";
 import type { PastedImageStore } from "./PastedImageStore";
@@ -60,11 +61,12 @@ export class ImagePlaceholderLinkProvider implements ILinkProvider {
     // xterm buffer ranges are 1-based with an INCLUSIVE end column.
     const links = matches.map((match) => {
       const rank = orderedNums.indexOf(match.num);
+      const cells = stringRangeToCellRange(line, match.startIdx, match.endIdx);
       const link: ILink = {
         text: match.raw,
         range: {
-          start: { x: match.startCol + 1, y: bufferLineNumber },
-          end: { x: match.endCol + 1, y: bufferLineNumber },
+          start: { x: cells.start + 1, y: bufferLineNumber },
+          end: { x: cells.end + 1, y: bufferLineNumber },
         },
         decorations: { underline: true, pointerCursor: true },
         // Preview is hover-only; a click is a no-op (swallow it).

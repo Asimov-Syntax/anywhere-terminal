@@ -1401,7 +1401,7 @@ export class TerminalViewProvider implements vscode.WebviewViewProvider {
               findFiles: (include, exclude, maxResults, token) =>
                 vscode.workspace.findFiles(include, exclude, maxResults, token),
               showWarning: vscode.window.showWarningMessage,
-              showTextDocument: vscode.window.showTextDocument,
+              openEditor: (uri, options) => vscode.commands.executeCommand("vscode.open", uri, options),
               showQuickPick: vscode.window.showQuickPick,
               getFileSearchMaxResults: () =>
                 vscode.workspace

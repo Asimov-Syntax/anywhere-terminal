@@ -32,7 +32,7 @@ function makeDeps(overrides: Partial<OpenFileLinkDeps> = {}): OpenFileLinkDeps {
     stat: makeStat(new Set()),
     findFiles: vi.fn(async () => []),
     showWarning: vi.fn(),
-    showTextDocument: vi.fn(),
+    openEditor: vi.fn(),
     showQuickPick: vi.fn(async () => undefined),
     ...overrides,
   } as OpenFileLinkDeps;
@@ -56,7 +56,7 @@ describe("openFileLink: resolution chain", () => {
       workspaceFolders: [{ uri: { fsPath: "/abs" } }],
     });
     await openFileLink(msg({ path: "/abs/foo.ts" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
     expect(deps.showWarning).not.toHaveBeenCalled();
   });
 
@@ -67,7 +67,7 @@ describe("openFileLink: resolution chain", () => {
       workspaceFolders: [{ uri: { fsPath: "/cwd" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/cwd/src/foo.ts" });
   });
@@ -79,7 +79,7 @@ describe("openFileLink: resolution chain", () => {
       workspaceFolders: [{ uri: { fsPath: "/ws" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/ws/src/foo.ts" });
   });
@@ -91,7 +91,7 @@ describe("openFileLink: resolution chain", () => {
       workspaceFolders: [{ uri: { fsPath: "/ws" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/ws/src/foo.ts" });
   });
@@ -103,7 +103,7 @@ describe("openFileLink: resolution chain", () => {
       workspaceFolders: [{ uri: { fsPath: "/ws" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -115,7 +115,7 @@ describe("openFileLink: file-not-found", () => {
       stat: makeStat(new Set()),
     });
     await openFileLink(msg({ path: "src/missing.ts" }), deps);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 });
 
@@ -134,7 +134,7 @@ describe("openFileLink: out-of-scope confirm", () => {
     expect(body).toContain("/outside/foo.ts");
     expect(opts).toEqual({ modal: true });
     expect(buttons).toEqual(["Open", "Cancel"]);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("opens when user picks 'Open' on the modal", async () => {
@@ -145,7 +145,7 @@ describe("openFileLink: out-of-scope confirm", () => {
       showWarning: vi.fn(async () => "Open" as unknown as undefined),
     });
     await openFileLink(msg({ path: "/outside/foo.ts" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("does NOT show warning when path is exactly a workspace folder root", async () => {
@@ -167,7 +167,7 @@ describe("openFileLink: out-of-scope confirm", () => {
     });
     await openFileLink(msg({ path: "/ws/src/foo.ts" }), deps);
     expect(deps.showWarning).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -178,7 +178,7 @@ describe("openFileLink: selection from line/col", () => {
       stat: makeStat(new Set(["/ws/foo.ts"])),
     });
     await openFileLink(msg({ path: "/ws/foo.ts", line: 42, col: 7 }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][1]).toBeDefined();
     const range = (calls[0][1] as { selection: vscode.Range }).selection;
     expect(range.start).toEqual({ line: 41, character: 6 });
@@ -191,7 +191,7 @@ describe("openFileLink: selection from line/col", () => {
       stat: makeStat(new Set(["/ws/foo.ts"])),
     });
     await openFileLink(msg({ path: "/ws/foo.ts", line: 42 }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     const range = (calls[0][1] as { selection: vscode.Range }).selection;
     expect(range.start).toEqual({ line: 41, character: 0 });
   });
@@ -202,7 +202,7 @@ describe("openFileLink: selection from line/col", () => {
       stat: makeStat(new Set(["/ws/foo.ts"])),
     });
     await openFileLink(msg({ path: "/ws/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][1]).toBeUndefined();
   });
 });
@@ -226,7 +226,7 @@ describe("openFileLink: stat error handling", () => {
     // Logged the permission error on /cwd/foo.ts
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("stat(/cwd/foo.ts)"), expect.any(Error));
     // Still opened the file via workspace fallback
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
@@ -257,7 +257,7 @@ describe("openFileLink: liveCwd resolution (step 2)", () => {
       workspaceFolders: [{ uri: { fsPath: "/live" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/live/src/foo.ts" });
   });
@@ -270,7 +270,7 @@ describe("openFileLink: liveCwd resolution (step 2)", () => {
       workspaceFolders: [{ uri: { fsPath: "/osc" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/osc/src/foo.ts" });
   });
@@ -285,7 +285,7 @@ describe("openFileLink: liveCwd resolution (step 2)", () => {
       workspaceFolders: [{ uri: { fsPath: "/init" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("works without getLiveCwd deps (optional field, backwards compat)", async () => {
@@ -298,11 +298,11 @@ describe("openFileLink: liveCwd resolution (step 2)", () => {
       stat: makeStat(new Set(["/init/src/foo.ts"])),
       findFiles: vi.fn(async () => []),
       showWarning: vi.fn(),
-      showTextDocument: vi.fn(),
+      openEditor: vi.fn(),
       showQuickPick: vi.fn(async () => undefined) as unknown as OpenFileLinkDeps["showQuickPick"],
     };
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("SECURITY: liveCwd is NOT a trust base — modal fires when liveCwd-resolved path is outside initialCwd/workspace", async () => {
@@ -320,7 +320,7 @@ describe("openFileLink: liveCwd resolution (step 2)", () => {
     });
     await openFileLink(msg({ path: "secret.ts" }), deps);
     expect(deps.showWarning).toHaveBeenCalledTimes(1);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("getLiveCwd is invoked exactly once per call (no per-candidate spam)", async () => {
@@ -350,7 +350,7 @@ describe("openFileLink: currentCwd resolution", () => {
       workspaceFolders: [{ uri: { fsPath: "/proj" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/proj/src/foo.ts" });
   });
@@ -362,7 +362,7 @@ describe("openFileLink: currentCwd resolution", () => {
       stat: makeStat(new Set(["/init/src/foo.ts"])),
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/init/src/foo.ts" });
   });
@@ -376,7 +376,7 @@ describe("openFileLink: currentCwd resolution", () => {
       workspaceFolders: [{ uri: { fsPath: "/ws" } }],
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/ws/src/foo.ts" });
   });
@@ -397,7 +397,7 @@ describe("openFileLink: currentCwd resolution", () => {
     // Modal fires because /proj is NOT in trust bases (only initialCwd +
     // workspaceFolders are). User cancelled → no open.
     expect(deps.showWarning).toHaveBeenCalledTimes(1);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("does NOT trigger out-of-workspace confirm when initialCwd contains the resolved path (even when currentCwd also matches)", async () => {
@@ -408,7 +408,7 @@ describe("openFileLink: currentCwd resolution", () => {
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
     expect(deps.showWarning).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -427,8 +427,8 @@ describe("openFileLink: findFiles fallback", () => {
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
     expect(findFiles).toHaveBeenCalledTimes(1);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][0]).toMatchObject({ fsPath: "/discovered/src/foo.ts" });
   });
 
@@ -438,7 +438,7 @@ describe("openFileLink: findFiles fallback", () => {
       findFiles: vi.fn(async () => []),
     });
     await openFileLink(msg({ path: "src/missing.ts" }), deps);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("(e) findFiles called with **/-prefixed pattern, the exclude glob, and maxResults=50", async () => {
@@ -474,7 +474,7 @@ describe("openFileLink: findFiles fallback", () => {
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("findFiles fallback failed"), expect.any(Error));
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
@@ -487,7 +487,7 @@ describe("openFileLink: findFiles fallback", () => {
     });
     await openFileLink(msg({ path: "/abs/foo.ts" }), deps);
     expect(findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("(h) glob meta chars in path are escaped before passing to findFiles", async () => {
@@ -523,7 +523,7 @@ describe("openFileLink: findFiles fallback", () => {
     await vi.advanceTimersByTimeAsync(2000);
     await pending;
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("findFiles fallback failed"), expect.any(Error));
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
     warn.mockRestore();
     vi.useRealTimers();
   });
@@ -536,7 +536,7 @@ describe("openFileLink: findFiles fallback", () => {
     });
     await openFileLink(msg({ path: "/abs/missing.ts" }), deps);
     expect(findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("does NOT call findFiles when msg.path contains `..` traversal segments", async () => {
@@ -547,7 +547,7 @@ describe("openFileLink: findFiles fallback", () => {
     });
     await openFileLink(msg({ path: "../etc/passwd" }), deps);
     expect(findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("calls findFiles with default maxResults=50 (cap for quickPick disambiguation)", async () => {
@@ -715,7 +715,7 @@ describe("openFileLink: findFiles without a workspace open", () => {
     });
     await openFileLink(msg({ path: "foo.ts" }), deps);
     expect(findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("no workspace + liveCwd + match → opens it (modal fires if outside trust bases)", async () => {
@@ -730,8 +730,8 @@ describe("openFileLink: findFiles without a workspace open", () => {
       showWarning: vi.fn(async () => "Open" as unknown as undefined),
     });
     await openFileLink(msg({ path: "REQUIREMENT.md" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][0]).toMatchObject({ fsPath: "/Users/me/proj/sub/REQUIREMENT.md" });
   });
 
@@ -786,8 +786,8 @@ describe("openFileLink: quickPick disambiguation", () => {
       { label: "b/util.ts", description: "/ws/b/util.ts", fsPath: "/ws/b/util.ts" },
     ]);
     expect(options).toMatchObject({ placeHolder: expect.stringContaining("2 files match") });
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
-    const opened = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
+    const opened = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(opened).toMatchObject({ fsPath: "/ws/b/util.ts" });
   });
 
@@ -801,7 +801,7 @@ describe("openFileLink: quickPick disambiguation", () => {
       showQuickPick: vi.fn(async () => undefined) as unknown as OpenFileLinkDeps["showQuickPick"],
     });
     await openFileLink(msg({ path: "util.ts" }), deps);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("multi-root workspace: label prefixed with folder basename", async () => {
@@ -834,7 +834,7 @@ describe("openFileLink: quickPick disambiguation", () => {
     });
     await openFileLink(msg({ path: "lib/util.ts" }), deps);
     expect(showQuickPick).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to absolute path label when match is outside all workspace folders", async () => {
@@ -868,7 +868,7 @@ describe("openFileLink: trailing-slash path", () => {
     await openFileLink(msg({ path: "external-research/" }), deps);
     expect(deps.stat).not.toHaveBeenCalled();
     expect(findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("trailing backslash (Windows-style) → silent abort", async () => {
@@ -891,7 +891,7 @@ describe("openFileLink: directory click", () => {
       findFiles,
     });
     await openFileLink(msg({ path: "src/providers" }), deps);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
     expect(findFiles).not.toHaveBeenCalled();
   });
 
@@ -904,7 +904,7 @@ describe("openFileLink: directory click", () => {
       findFiles,
     });
     await openFileLink(msg({ path: "src/providers" }), deps);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
     expect(findFiles).not.toHaveBeenCalled();
   });
 
@@ -916,8 +916,8 @@ describe("openFileLink: directory click", () => {
       stat: makeStat(new Set(["/ws/src/foo.ts"]), new Set(["/cwd/src/foo.ts"])),
     });
     await openFileLink(msg({ path: "src/foo.ts" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][0]).toMatchObject({ fsPath: "/ws/src/foo.ts" });
   });
 
@@ -928,7 +928,7 @@ describe("openFileLink: directory click", () => {
       findFiles: vi.fn(async () => []),
     });
     await openFileLink(msg({ path: "src/missing.ts" }), deps);
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 });
 
@@ -937,7 +937,7 @@ describe("openFileLink: defensive", () => {
     const deps = makeDeps({ stat: makeStat(new Set()) });
     await openFileLink(msg({ path: "" }), deps);
     expect(deps.stat).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("normalizes paths before resolution (eats .. segments) and confirms when outside cwd", async () => {
@@ -949,7 +949,7 @@ describe("openFileLink: defensive", () => {
     });
     await openFileLink(msg({ path: "../b/foo.ts" }), deps);
     expect(deps.showWarning).toHaveBeenCalledTimes(1);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     // path.join("/cwd/a", "../b/foo.ts") normalizes to "/cwd/b/foo.ts".
     expect(path.posix.normalize((calls[0][0] as { fsPath: string }).fsPath)).toBe("/cwd/b/foo.ts");
@@ -968,7 +968,7 @@ describe("openFileLink: cwd-suffix fan-out (bug #1)", () => {
       workspaceFolders: [{ uri: { fsPath: "/x/y/a" } }],
     });
     await openFileLink(msg({ path: "a/file.md" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/x/y/a/file.md" });
   });
@@ -980,7 +980,7 @@ describe("openFileLink: cwd-suffix fan-out (bug #1)", () => {
       workspaceFolders: [{ uri: { fsPath: "/x/y/a" } }],
     });
     await openFileLink(msg({ path: "a/file.md" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/x/y/a/a/file.md" });
   });
@@ -992,7 +992,7 @@ describe("openFileLink: cwd-suffix fan-out (bug #1)", () => {
       workspaceFolders: [{ uri: { fsPath: "/x/y/a" } }],
     });
     await openFileLink(msg({ path: "a/file.md" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("multi-root workspace fans out across each folder", async () => {
@@ -1001,7 +1001,7 @@ describe("openFileLink: cwd-suffix fan-out (bug #1)", () => {
       workspaceFolders: [{ uri: { fsPath: "/p1" } }, { uri: { fsPath: "/p2/a" } }],
     });
     await openFileLink(msg({ path: "a/file.md" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/p2/a/file.md" });
   });
@@ -1019,7 +1019,7 @@ describe("openFileLink: tilde + file:// (design D4, D5)", () => {
       workspaceFolders: [{ uri: { fsPath: home } }],
     });
     await openFileLink(msg({ path: "~/foo.md" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: `${home}/foo.md` });
   });
@@ -1030,7 +1030,7 @@ describe("openFileLink: tilde + file:// (design D4, D5)", () => {
       workspaceFolders: [{ uri: { fsPath: "/abs" } }],
     });
     await openFileLink(msg({ path: "file:///abs/foo.md" }), deps);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("file:///abs/foo%20bar.md → opens /abs/foo bar.md (percent-decoded)", async () => {
@@ -1039,7 +1039,7 @@ describe("openFileLink: tilde + file:// (design D4, D5)", () => {
       workspaceFolders: [{ uri: { fsPath: "/abs" } }],
     });
     await openFileLink(msg({ path: "file:///abs/foo%20bar.md" }), deps);
-    const calls = (deps.showTextDocument as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = (deps.openEditor as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toMatchObject({ fsPath: "/abs/foo bar.md" });
   });
@@ -1056,7 +1056,7 @@ describe("openFileLink: tilde + file:// (design D4, D5)", () => {
     // bogus glob like `**/file:[/][/]garbage` — fixed by the `malformed` gate.)
     expect(deps.stat).not.toHaveBeenCalled();
     expect(deps.findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("UNC injection blocked: file://attacker.example.com/share/x.md → silent no-op (no SMB stat)", async () => {
@@ -1068,7 +1068,7 @@ describe("openFileLink: tilde + file:// (design D4, D5)", () => {
     await openFileLink(msg({ path: "file://attacker.example.com/share/x.md" }), deps);
     expect(deps.stat).not.toHaveBeenCalled();
     expect(deps.findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 
   it("file:///abs/foo.md?x=1 → silent no-op (query rejected)", async () => {
@@ -1078,7 +1078,7 @@ describe("openFileLink: tilde + file:// (design D4, D5)", () => {
     });
     await openFileLink(msg({ path: "file:///abs/foo.md?x=1" }), deps);
     expect(deps.stat).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 });
 
@@ -1124,7 +1124,7 @@ describe("openFileLink: findFiles basename fallback (design D6)", () => {
       expect.anything(),
     );
     expect(deps.showQuickPick).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("basename call returns 2 ending-matches → quickPick is shown", async () => {
@@ -1158,7 +1158,7 @@ describe("openFileLink: findFiles basename fallback (design D6)", () => {
     });
     await openFileLink(msg({ path: "a/file.md" }), deps);
     expect(findFiles).toHaveBeenCalledTimes(1);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("single-segment path skips basename fallback (path === basename)", async () => {
@@ -1219,7 +1219,7 @@ describe("openFileLink: symlink-to-directory bit mask (design D7)", () => {
     await openFileLink(msg({ path: "foo" }), deps);
     // Should NOT open it as a text doc, should NOT show "File not found" toast
     // (directory click → silent abort), should NOT run findFiles.
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
     expect(deps.findFiles).not.toHaveBeenCalled();
   });
 });
@@ -1263,7 +1263,7 @@ describe("openFileLink: out-of-scope modal trust bases (security)", () => {
     });
     await openFileLink(msg({ path: "foo.md" }), deps);
     expect(deps.showWarning).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 
   it("path resolved inside workspace folder → no modal", async () => {
@@ -1276,7 +1276,7 @@ describe("openFileLink: out-of-scope modal trust bases (security)", () => {
     });
     await openFileLink(msg({ path: "foo.md" }), deps);
     expect(deps.showWarning).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1314,7 +1314,7 @@ describe("openFileLink: absolute path short-circuit (design D8)", () => {
     expect(calledPaths).toEqual(["/Users/huybuidac/Projects/gmi/arco-contract/arco-audit.md"]);
     // findFiles was skipped because msg.path is absolute (per spec).
     expect(deps.findFiles).not.toHaveBeenCalled();
-    expect(deps.showTextDocument).not.toHaveBeenCalled();
+    expect(deps.openEditor).not.toHaveBeenCalled();
   });
 });
 
@@ -1337,6 +1337,6 @@ describe("openFileLink: dedup across cwd sources (design D2)", () => {
     });
     await openFileLink(msg({ path: "foo.md" }), deps);
     expect(stat).toHaveBeenCalledTimes(1);
-    expect(deps.showTextDocument).toHaveBeenCalledTimes(1);
+    expect(deps.openEditor).toHaveBeenCalledTimes(1);
   });
 });
