@@ -3991,6 +3991,102 @@ describe("worktree segment", () => {
     return el;
   }
 
+  function withSessions(view: "worktree" | "sessions" = "worktree") {
+    const host = createHost();
+    const postMessage = vi.fn();
+    const panel = new VaultPanel({
+      host,
+      postMessage,
+      worktreeBody: worktreeBody(),
+      getInitialView: () => view,
+      getInitialCollapsed: () => false,
+    });
+    return { host, panel, postMessage };
+  }
+
+  it("paints the latest hidden search and push once, preserving selection, tab focus and scroll", () => {
+    const { host, panel } = withSessions("sessions");
+    const a = entry({ modified: 1 });
+    const b = entry({ id: "claude:b", title: "other", modified: 2 });
+    panel.render(result([a, b]));
+    panel.setView("worktree");
+    const list = host.querySelector<HTMLElement>(".vault-list")!;
+    const rebuild = vi.spyOn(list, "replaceChildren");
+    const body = host.querySelector<HTMLElement>(".vault-body")!;
+    body.scrollTop = 45;
+    const input = host.querySelector<HTMLInputElement>(".vault-search-input")!;
+    input.value = "hello";
+    input.dispatchEvent(new Event("input"));
+    expect(rebuild).not.toHaveBeenCalled();
+    panel.render(result([{ ...a, title: "hello again", modified: 3 }, b]));
+    expect(rebuild).not.toHaveBeenCalled();
+    panel.openPreviewById(a.id);
+    const tab = host.querySelector<HTMLElement>('[data-view="worktree"]')!;
+    tab.focus();
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.activeElement).toBe(host.querySelector('[data-view="sessions"]'));
+    expect(body.scrollTop).toBe(45);
+    expect(list.querySelectorAll(".vault-row")).toHaveLength(1);
+    const selected = list.querySelector('.vault-row.is-fresh[aria-selected="true"] .vault-row-title');
+    expect(selected?.textContent).toBe("hello again");
+    panel.setView("worktree");
+    panel.setView("sessions");
+    expect(rebuild).toHaveBeenCalledTimes(1);
+  });
+
+  it("anchors a Worktree preview before the first Sessions paint only for rows the list would show", () => {
+    const { host, panel } = withSessions();
+    const entries = Array.from({ length: 11 }, (_, i) => entry({ id: `claude:${i}`, modified: i }));
+    panel.render(result(entries));
+    expect(host.querySelector(".vault-row")).toBeNull();
+    panel.openPreviewById(entries[0].id);
+    const card = host.querySelector<HTMLElement>(".vault-preview.is-open")!;
+    expect(card.style.left).toBe("");
+    panel.openPreviewById(entries[1].id);
+    expect([card.style.left, card.style.top]).toEqual(["12px", "8px"]);
+    panel.setView("sessions");
+    expect(host.querySelector(".vault-row.is-fresh")).toBeNull();
+    expect(host.querySelector<HTMLElement>('.vault-row[aria-selected="true"]')?.dataset.entryId).toBe(entries[1].id);
+  });
+
+  it("opens pending previews and refreshes the active title before revealing Sessions", () => {
+    const { host, panel } = withSessions();
+    const a = entry({ modified: 1 });
+    expect(panel.openPreviewById(a.id)).toBe(false);
+    panel.render(result([a]));
+    const title = host.querySelector(".vault-preview.is-open .vault-preview-title");
+    expect(title?.textContent).toBe(a.title);
+    const updated = result([{ ...a, customName: "renamed", modified: 2 }]);
+    panel.render(updated);
+    panel.render(updated);
+    expect(title?.textContent).toBe("renamed");
+    expect(host.querySelector(".vault-row")).toBeNull();
+    panel.setView("sessions");
+    expect(host.querySelector(".vault-row.is-fresh .vault-row-title")?.textContent).toBe("renamed");
+  });
+
+  it("defers a cancelled rename's pending refresh until Sessions returns", () => {
+    const { host, panel, postMessage } = withSessions("sessions");
+    panel.render(result([entry()]));
+    const row = host.querySelector<HTMLElement>(".vault-row")!;
+    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    Array.from(host.querySelectorAll<HTMLButtonElement>(".vault-context-menu button"))
+      .find((button) => button.textContent === "Rename")
+      ?.click();
+    const input = row.querySelector<HTMLInputElement>(".vault-row-rename-input")!;
+    input.value = "discard";
+    panel.render(result([entry({ title: "during edit" })]));
+    expect(document.activeElement).toBe(input);
+    panel.setView("worktree");
+    panel.render(result([entry({ title: "from host" })]));
+    expect(input.isConnected).toBe(true);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "vaultRenameSession" }));
+    expect(row.isConnected).toBe(true);
+    panel.setView("sessions");
+    expect(host.querySelector(".vault-row-title")?.textContent).toBe("from host");
+  });
+
   it("offers each toolbar control only in the body it acts on", () => {
     const host = createHost();
     const panel = new VaultPanel({
