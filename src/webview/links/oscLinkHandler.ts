@@ -9,7 +9,7 @@
 //
 // This handler strictly allowlists:
 // - `http://` and `https://` → posts `openLink` to the extension host
-// - `file://` (empty or `localhost` authority, optional `#L<line>[C<col>]` or
+// - `file://` (any authority; the host accepts only this machine's, optional `#L<line>[C<col>]` or
 //   `#<line>[:<col>]` fragment) → posts `openFile` to the extension host so
 //   `openFileLink` / `expandTildeAndFileUri` applies full path normalization,
 //   UNC/NUL guards, and the out-of-workspace confirmation modal.
@@ -30,7 +30,7 @@ export interface OscLinkHandlerDeps {
 
 /** Parsed target extracted from a local `file://` OSC 8 hyperlink. */
 export interface ParsedOscFileUri {
-  /** Canonical `file:///...` URI (without fragment) for host-side resolution. */
+  /** Canonical `file://[host]/...` URI (without fragment) for host-side resolution. */
   path: string;
   /** Optional 1-based line number extracted from a recognized hash fragment. */
   line?: number;
@@ -60,10 +60,9 @@ function parsePositiveInt(raw: string | undefined): number | undefined {
 
 /**
  * Validate and normalize a `file://` OSC 8 hyperlink URI into a canonical
- * `file:///...` path plus optional 1-based `line` / `col` coordinates.
+ * `file://` path plus optional 1-based `line` / `col` coordinates.
  *
- * Returns `undefined` for malformed URIs, remote authorities (UNC defense),
- * query strings, or unrecognized fragments.
+ * Returns `undefined` for malformed URIs, query strings, or unrecognized fragments.
  */
 export function parseOscFileUri(uri: string): ParsedOscFileUri | undefined {
   if (typeof uri !== "string" || !FILE_SCHEME_RE.test(uri)) {
@@ -78,13 +77,6 @@ export function parseOscFileUri(uri: string): ParsedOscFileUri | undefined {
   }
 
   if (parsed.protocol !== "file:") {
-    return undefined;
-  }
-
-  // Reject any non-local host to prevent Windows UNC SMB egress before the
-  // host-side out-of-workspace confirmation runs. `localhost` is normalized
-  // to an empty authority (`file:///...`) so `expandTildeAndFileUri` accepts it.
-  if (parsed.hostname !== "" && parsed.hostname.toLowerCase() !== "localhost") {
     return undefined;
   }
 
@@ -118,12 +110,9 @@ export function parseOscFileUri(uri: string): ParsedOscFileUri | undefined {
   // Build the canonical URI from WHATWG `parsed.pathname` so unencoded spaces
   // and non-ASCII characters emitted by some CLI tools are strictly
   // percent-encoded before reaching `vscode.Uri.parse(..., true)` on the host.
-  const baseUri = `file://${parsed.pathname}`;
-  if (!baseUri.startsWith("file:///")) {
-    return undefined;
-  }
-
-  const result: ParsedOscFileUri = { path: baseUri };
+  // The authority is kept because only the host knows this machine's name;
+  // `expandTildeAndFileUri` rejects every other one (UNC defense).
+  const result: ParsedOscFileUri = { path: `file://${parsed.hostname}${parsed.pathname}` };
   if (line !== undefined) {
     result.line = line;
   }

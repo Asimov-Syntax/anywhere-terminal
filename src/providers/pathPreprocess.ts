@@ -12,15 +12,27 @@ import * as vscode from "vscode";
 
 export type PathKind = "absolute-file-uri" | "tilde-expanded" | "passthrough" | "passthrough-malformed";
 
-export function expandTildeAndFileUri(raw: string, homedir?: string): { path: string; kind: PathKind } {
+/** `ls --hyperlink`, `fd` and OSC 7 shells put this machine's name in the authority. */
+function isLocalAuthority(authority: string, hostname: string): boolean {
+  const host = authority.toLowerCase();
+  return host === "localhost" || (host !== "" && host === hostname.toLowerCase());
+}
+
+export function expandTildeAndFileUri(
+  raw: string,
+  homedir?: string,
+  hostname: string = os.hostname(),
+): { path: string; kind: PathKind } {
   if (raw.startsWith("file://")) {
     try {
-      const uri = vscode.Uri.parse(raw, true);
+      const parsed = vscode.Uri.parse(raw, true);
+      // Dropped before `fsPath` is read, so it can never become a UNC path.
+      const uri = isLocalAuthority(parsed.authority, hostname) ? parsed.with({ authority: "" }) : parsed;
       // Strict guards. Each excludes a specific abuse:
       // - scheme==="file": `vscode.Uri.parse` will accept anything starting
       //   with `file:` (e.g. `file:foo`); pin to canonical `file://`.
-      // - authority==="": defends against Windows UNC injection via
-      //   `file://<attacker-host>/share/x.md` → `\\<host>\share\x.md`, which
+      // - authority==="" (this machine's own name is already dropped): defends
+      //   against Windows UNC injection via `file://<attacker-host>/share/x.md` → `\\<host>\share\x.md`, which
       //   `fs.stat` would resolve over SMB BEFORE the out-of-scope modal
       //   fires, leaking the click as network egress (+ NTLM credentials).
       // - query/fragment empty: `?`/`#` in a clicked path would otherwise

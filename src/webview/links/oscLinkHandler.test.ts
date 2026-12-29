@@ -1,5 +1,6 @@
 // src/webview/links/oscLinkHandler.test.ts — Unit tests for OSC 8 hyperlink handling.
 
+import * as os from "node:os";
 import type { IBufferRange } from "@xterm/xterm";
 import { describe, expect, it, vi } from "vitest";
 import { openFileLink } from "../../providers/openFileLink";
@@ -89,9 +90,8 @@ describe("parseOscFileUri", () => {
     });
   });
 
-  it("rejects remote authority (UNC injection defense)", () => {
-    expect(parseOscFileUri("file://attacker.example.com/share/secret.md")).toBeUndefined();
-    expect(parseOscFileUri("file://192.168.1.10/share/secret.md")).toBeUndefined();
+  it("keeps the authority so the host can compare it with its own name", () => {
+    expect(parseOscFileUri("file://my-mac/repo/a.ts#L3")).toEqual({ path: "file://my-mac/repo/a.ts", line: 3 });
   });
 
   it("rejects query strings, unrecognized fragments, and zero line/col numbers", () => {
@@ -167,7 +167,7 @@ describe("createOscLinkHandler", () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("silently ignores disallowed protocols and unsafe file:// URIs", () => {
+  it("silently ignores disallowed protocols and malformed file:// URIs", () => {
     const postMessage = vi.fn();
     const handler = createOscLinkHandler({ sessionId: "s-1", postMessage });
 
@@ -177,7 +177,6 @@ describe("createOscLinkHandler", () => {
       "command:workbench.action.terminal.new",
       "vscode://file/etc/passwd",
       "mailto:user@example.com",
-      "file://attacker.example.com/share/x.md",
       "file:///etc/passwd?x=1",
       "",
     ];
@@ -232,6 +231,34 @@ describe("createOscLinkHandler -> openFileLink end-to-end", () => {
     ];
     expect(uri.fsPath).toBe("/workspace/My Project/notes.md");
     expect(options?.selection?.start).toEqual({ line: 6, character: 2 });
+  });
+
+  it("opens links naming this machine, and never stats another host's (UNC defense)", async () => {
+    const run = async (uri: string) => {
+      const postMessage = vi.fn();
+      createOscLinkHandler({ sessionId: "pane-e2e", postMessage }).activate(makeMouseEvent(0), uri, DUMMY_RANGE);
+      const stat = vi.fn(async () => ({ type: 1, ctime: 0, mtime: 0, size: 1 }));
+      const openEditor = vi.fn(async (_uri: { fsPath: string }) => undefined);
+      await openFileLink(postMessage.mock.calls[0][0] as OpenFileMessage, {
+        getInitialCwd: () => "/workspace",
+        getCurrentCwd: () => "/workspace",
+        workspaceFolders: [{ uri: { fsPath: "/workspace" } }],
+        stat,
+        findFiles: async () => [],
+        showWarning: vi.fn(async () => undefined) as never,
+        openEditor,
+        showQuickPick: vi.fn(async () => undefined) as never,
+      });
+      return { stat, openEditor };
+    };
+
+    // `ls --hyperlink` and `fd` emit file://<hostname>/<path>.
+    const local = await run(`file://${os.hostname()}/workspace/a.ts`);
+    expect(local.openEditor.mock.calls[0][0].fsPath).toBe("/workspace/a.ts");
+
+    const remote = await run("file://attacker.example.com/workspace/a.ts");
+    expect(remote.stat).not.toHaveBeenCalled();
+    expect(remote.openEditor).not.toHaveBeenCalled();
   });
 
   it("still enforces host-side NUL-byte rejection and out-of-workspace confirmation", async () => {
