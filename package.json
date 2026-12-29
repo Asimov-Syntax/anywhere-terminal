@@ -676,7 +676,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.5",
-    "@huggingface/transformers": "latest",
     "@opencode-ai/plugin": "latest",
     "@shikijs/langs": "^4.1.0",
     "@shikijs/themes": "^4.1.0",
