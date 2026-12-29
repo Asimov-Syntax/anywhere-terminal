@@ -113,23 +113,53 @@ describe("one read of each shared source per rebuild", () => {
     expect(processTable.descendantsOf).not.toHaveBeenCalled();
   });
 
-  it("reads the vault once however many panes fall back to it", async () => {
-    const listSessions = vi.fn(async () => [
-      entry({ id: "opencode:ses_one", agent: "opencode", cwd: "/repo", modified: 10 }),
-      entry({ id: "opencode:ses_two", agent: "opencode", cwd: "/repo", modified: 20 }),
-      entry({ id: "codex:ses_three", agent: "codex", cwd: "/repo", modified: 5 }),
+  it("shares a fresh read per requested agent per snapshot, keeping the first newest normalized cwd match", async () => {
+    const listSessions = vi.fn(async (agent: VaultAgentId) => [
+      entry({ id: `${agent}:old`, agent, cwd: "/repo", modified: 10 }),
+      entry({ id: `${agent}:new`, agent, cwd: "/repo/sub/..", modified: 20 }),
+      entry({ id: `${agent}:tie`, agent, cwd: "/repo", modified: 20 }),
+      entry({ id: `${agent}:other`, agent, cwd: "/other", modified: 15 }),
     ]);
     const { deps } = wire({ listSessions });
     const snapshot = await deps.openSnapshot();
+    expect(listSessions).not.toHaveBeenCalled();
+    const answers = await Promise.all([
+      snapshot.sessionUnderCwd?.("opencode", "/repo"),
+      snapshot.sessionUnderCwd?.("opencode", "/repo"),
+      snapshot.sessionUnderCwd?.("codex", "/repo"),
+      snapshot.sessionUnderCwd?.("opencode", "/other"),
+    ]);
 
-    const answers = [
-      await snapshot.sessionUnderCwd?.("opencode", "/repo"),
-      await snapshot.sessionUnderCwd?.("opencode", "/repo"),
-      await snapshot.sessionUnderCwd?.("codex", "/repo"),
-    ];
+    expect(answers).toEqual(["opencode:new", "opencode:new", "codex:new", "opencode:other"]);
+    expect(listSessions.mock.calls).toEqual([["opencode"], ["codex"]]);
+    await (await deps.openSnapshot()).sessionUnderCwd?.("codex", "/repo");
+    expect(listSessions.mock.calls).toEqual([["opencode"], ["codex"], ["codex"]]);
+  });
 
-    expect(listSessions).toHaveBeenCalledTimes(1);
-    expect(answers).toEqual(["opencode:ses_two", "opencode:ses_two", "codex:ses_three"]);
+  it("overlaps agents and preserves pane order if one store fails", async () => {
+    const events: string[] = [];
+    const { store, projector } = wire({
+      listSessions: async (agent) => {
+        events.push(agent);
+        if (agent === "codex") {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          events.push("codex settled");
+        } else if (agent === "opencode") {
+          throw new Error("store unavailable");
+        }
+        return [entry({ id: `${agent}:new`, agent, cwd: "/repo", modified: 1 })];
+      },
+    });
+    for (const shell of ["codex", "opencode", "claude"]) {
+      store.create(shell, { viewId: "sidebar", shell, isAgentLaunch: true, cwd: "/repo" });
+    }
+    const rows = (await projector.project(["/repo"])).rowsByWorktreeId["/repo"];
+    expect(events).toEqual(["codex", "opencode", "codex settled"]);
+    expect(rows.map((row) => [row.paneId, row.entryId])).toEqual([
+      ["codex", "codex:new"],
+      ["opencode", undefined],
+      ["claude", undefined],
+    ]);
   });
 
   it("gives a directory nothing when the vault recorded nothing for that agent there", async () => {
@@ -141,9 +171,6 @@ describe("one read of each shared source per rebuild", () => {
   });
 
   it("still reads once when a slow rebuild crosses the table's TTL between panes", async () => {
-    // Pane resolutions are sequential and awaited. A TTL that expires between
-    // two of them is exactly how a rebuild grows a second `ps` — and resolves
-    // its panes against two different moments.
     let millis = 0;
     const exec = vi.fn(async () => ({ stdout: "  PID  PPID\n", stderr: "" }));
     const store = createPaneEvidenceStore({ now: () => NOW });
@@ -157,9 +184,9 @@ describe("one read of each shared source per rebuild", () => {
     // The clock crosses the TTL between one pane's resolution and the next.
     const projector = createPresenceProjector({
       ...base,
-      activityFor: (paneId, at) => {
+      reportedSession: () => {
         millis += 60_000;
-        return base.activityFor(paneId, at);
+        return undefined;
       },
     });
     for (const id of ["a", "b", "c"]) {
