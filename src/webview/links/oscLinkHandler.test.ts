@@ -209,7 +209,7 @@ describe("createOscLinkHandler -> openFileLink end-to-end", () => {
       kind: "absolute-file-uri",
     });
 
-    const showTextDocument = vi.fn(async () => ({}) as never);
+    const openEditor = vi.fn(async () => ({}) as never);
     const showWarning = vi.fn(async () => undefined);
     const stat = vi.fn(async () => ({ type: 1, ctime: 0, mtime: 0, size: 128 }));
 
@@ -220,13 +220,13 @@ describe("createOscLinkHandler -> openFileLink end-to-end", () => {
       stat,
       findFiles: async () => [],
       showWarning: showWarning as never,
-      showTextDocument: showTextDocument as never,
+      openEditor: openEditor as never,
       showQuickPick: vi.fn(async () => undefined) as never,
     });
 
     expect(showWarning).not.toHaveBeenCalled();
-    expect(showTextDocument).toHaveBeenCalledTimes(1);
-    const [uri, options] = showTextDocument.mock.calls[0] as unknown as [
+    expect(openEditor).toHaveBeenCalledTimes(1);
+    const [uri, options] = openEditor.mock.calls[0] as unknown as [
       { fsPath: string },
       { selection?: { start: { line: number; character: number } } },
     ];
@@ -255,7 +255,7 @@ describe("createOscLinkHandler -> openFileLink end-to-end", () => {
     handler.activate(makeMouseEvent(0), "file://localhost/etc/hosts#L1", DUMMY_RANGE);
     expect(messages).toHaveLength(1);
 
-    const showTextDocument = vi.fn(async () => ({}) as never);
+    const openEditor = vi.fn(async () => ({}) as never);
     const showWarning = vi.fn(async () => "Cancel");
     const stat = vi.fn(async () => ({ type: 1, ctime: 0, mtime: 0, size: 64 }));
 
@@ -266,11 +266,11 @@ describe("createOscLinkHandler -> openFileLink end-to-end", () => {
       stat,
       findFiles: async () => [],
       showWarning: showWarning as never,
-      showTextDocument: showTextDocument as never,
+      openEditor: openEditor as never,
       showQuickPick: vi.fn(async () => undefined) as never,
     });
 
     expect(showWarning).toHaveBeenCalledTimes(1);
-    expect(showTextDocument).not.toHaveBeenCalled();
+    expect(openEditor).not.toHaveBeenCalled();
   });
 });
