@@ -5,15 +5,20 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type BundledLanguage, createHighlighter, createJavaScriptRegexEngine } from "shiki";
+import { createHighlighterCore, type HighlighterCore } from "shiki/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __setHighlighterForTests,
   createSyntaxRenderer,
   isHighlighterReady,
   preloadSyntaxHighlighter,
+  renderHtml,
   SUPPORTED_LANGUAGES,
   whenHighlighterReady,
 } from "./syntaxRenderer";
+
+vi.mock("shiki/core", { spy: true });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -69,6 +74,80 @@ describe("syntaxRenderer — rendering", () => {
   });
   afterEach(() => {
     __setHighlighterForTests(null);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function preload() {
+    const create = vi.mocked(createHighlighterCore);
+    await preloadSyntaxHighlighter();
+    return create.mock.results.at(-1)?.value as Promise<HighlighterCore>;
+  }
+
+  it("starts with themes only and registers a grammar once, synchronously, even through an alias", async () => {
+    const highlighter = await preload();
+    expect(highlighter.getLoadedLanguages()).toEqual([]);
+    const load = vi.spyOn(highlighter, "loadLanguageSync");
+    renderHtml("hello", "plaintext", "light");
+    expect(load).not.toHaveBeenCalled();
+    const code = "const value: number = 1;";
+    const html = renderHtml(code, "TS", "dark");
+    expect(html).toContain('class="shiki');
+    expect(renderHtml(code, "typescript", "dark")).toBe(html);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(highlighter.getLoadedLanguages()).not.toContain("ruby");
+  });
+
+  it("warms at most one registration per idle callback and skips languages already used", async () => {
+    const idle: Array<() => void> = [];
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => idle.push(callback));
+    const highlighter = await preload();
+    await preloadSyntaxHighlighter();
+    const load = vi.spyOn(highlighter, "loadLanguageSync");
+    renderHtml("x", "ts", "dark");
+    expect(idle).toHaveLength(1);
+    idle.shift()?.();
+    expect(load).toHaveBeenCalledTimes(1);
+    for (let i = 1; i < SUPPORTED_LANGUAGES.size && idle.length; i++) {
+      const before = load.mock.calls.length;
+      idle.shift()?.();
+      expect(load.mock.calls.length - before).toBeLessThanOrEqual(1);
+    }
+    expect(idle).toHaveLength(0);
+    expect(highlighter.getLoadedLanguages()).toEqual(expect.arrayContaining([...SUPPORTED_LANGUAGES]));
+  });
+
+  it.each(["md", "rb"])("loads embedded scopes together on a cold %s hover", async (alias) => {
+    const highlighter = await preload();
+    expect(renderHtml("# hello", alias, "dark")).toContain('class="shiki');
+    expect(highlighter.getLoadedLanguages()).toEqual(expect.arrayContaining([...SUPPORTED_LANGUAGES]));
+  });
+
+  it("matches eager HTML across all themes, standalone grammars and Markdown fences", async () => {
+    const langs = [...SUPPORTED_LANGUAGES] as BundledLanguage[];
+    const themes = {
+      light: "github-light",
+      dark: "github-dark",
+      "hc-light": "light-plus",
+      "hc-dark": "dark-plus",
+    } as const;
+    const eager = await createHighlighter({
+      langs: [...langs].sort(),
+      themes: Object.values(themes),
+      engine: createJavaScriptRegexEngine(),
+    });
+    await preloadSyntaxHighlighter();
+    const sample = "const x = 42; // test\n<div>Hello</div>\n# title";
+    const fences = langs.map((id) => `\`\`\`${id}\n${sample}\n\`\`\``).join("\n");
+    for (const lang of langs) {
+      const code = lang === "markdown" ? fences : sample;
+      for (const kind of Object.keys(themes) as (keyof typeof themes)[]) {
+        expect(renderHtml(code, lang, kind), `${lang} ${kind}`).toBe(
+          eager.codeToHtml(code, { lang, theme: themes[kind] }),
+        );
+      }
+    }
+    eager.dispose();
   });
 
   it("returns a <pre> plain-text wrapper for unsupported languages even when highlighter is loaded", async () => {

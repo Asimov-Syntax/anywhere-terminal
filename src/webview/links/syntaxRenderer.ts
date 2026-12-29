@@ -34,34 +34,35 @@ import darkPlus from "@shikijs/themes/dark-plus";
 import githubDark from "@shikijs/themes/github-dark";
 import githubLight from "@shikijs/themes/github-light";
 import lightPlus from "@shikijs/themes/light-plus";
-import { createHighlighterCore, type HighlighterCore } from "shiki/core";
+import { createHighlighterCore, type HighlighterCore, type LanguageRegistration } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
 import type { HoverPreviewThemeKind } from "./HoverPreviewController";
 
-/** Curated language set bundled into the webview at build time. */
-export const SUPPORTED_LANGUAGES = new Set<string>([
-  "c",
-  "cpp",
-  "css",
-  "go",
-  "html",
-  "java",
-  "javascript",
-  "json",
-  "jsx",
-  "kotlin",
-  "markdown",
-  "php",
-  "python",
-  "ruby",
-  "rust",
-  "shellscript",
-  "sql",
-  "tsx",
-  "typescript",
-  "yaml",
-]);
+// Idle order: warm common hovers first; keep the two full-bundle registrations last.
+const GRAMMARS: Record<string, LanguageRegistration[]> = {
+  typescript,
+  javascript,
+  c,
+  cpp,
+  css,
+  go,
+  html,
+  java,
+  json,
+  jsx,
+  kotlin,
+  php,
+  python,
+  rust,
+  shellscript,
+  sql,
+  tsx,
+  yaml,
+  markdown,
+  ruby,
+};
+export const SUPPORTED_LANGUAGES = new Set(Object.keys(GRAMMARS));
 
 /** Map common VSCode + Shiki aliases to the curated grammar id. */
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -124,34 +125,24 @@ export interface SyntaxRendererDeps {
   getTheme: () => HoverPreviewThemeKind;
 }
 
-/** Singleton highlighter — created lazily on first render. */
+function ensureLanguage(highlighter: HighlighterCore, lang: string): void {
+  if (highlighter.getLoadedLanguages().includes(lang)) {
+    return;
+  }
+  // Markdown fences and Ruby's embedded Haml reference scopes outside their own arrays.
+  if (lang === "markdown" || lang === "ruby") {
+    highlighter.loadLanguageSync(...Object.values(GRAMMARS));
+  } else {
+    highlighter.loadLanguageSync(GRAMMARS[lang]);
+  }
+}
+
 let _highlighterPromise: Promise<HighlighterCore> | null = null;
 function getHighlighter(): Promise<HighlighterCore> {
   if (!_highlighterPromise) {
     _highlighterPromise = createHighlighterCore({
       engine: createJavaScriptRegexEngine(),
-      langs: [
-        c,
-        cpp,
-        css,
-        go,
-        html,
-        java,
-        javascript,
-        json,
-        jsx,
-        kotlin,
-        markdown,
-        php,
-        python,
-        ruby,
-        rust,
-        shellscript,
-        sql,
-        tsx,
-        typescript,
-        yaml,
-      ],
+      langs: [],
       themes: [githubLight, lightPlus, githubDark, darkPlus],
     });
   }
@@ -172,6 +163,7 @@ export function renderHtml(content: string, languageId: string, theme: HoverPrev
     return `<pre class="anywhere-hover-preview-plain">${escapeHtml(content)}</pre>`;
   }
   try {
+    ensureLanguage(cached, lang);
     return cached.codeToHtml(content, { lang, theme: themeFor(theme) });
   } catch (err) {
     console.warn("[AnyWhere Terminal] Shiki render failed:", err);
@@ -202,7 +194,29 @@ export function whenHighlighterReady(): Promise<void> {
 
 /** Kick off async init + cache for sync access. Call once at webview startup. */
 export async function preloadSyntaxHighlighter(): Promise<void> {
-  highlighterSync = await getHighlighter();
+  const highlighter = await getHighlighter();
+  if (highlighterSync === highlighter) {
+    return;
+  }
+  highlighterSync = highlighter;
+  if (typeof requestIdleCallback !== "function") {
+    return;
+  }
+  const remaining = SUPPORTED_LANGUAGES.values();
+  function warmNext(): void {
+    const next = remaining.next();
+    if (!next.done) {
+      requestIdleCallback(() => {
+        try {
+          ensureLanguage(highlighter, next.value);
+        } catch (err) {
+          console.warn("[AnyWhere Terminal] Shiki warmup failed:", err);
+        }
+        warmNext();
+      });
+    }
+  }
+  warmNext();
 }
 
 /**
@@ -232,5 +246,7 @@ export function createSyntaxRenderer(deps: SyntaxRendererDeps): {
 
 /** Test-only override — never call in production. */
 export function __setHighlighterForTests(h: HighlighterCore | null): void {
+  highlighterSync?.dispose();
   highlighterSync = h;
+  _highlighterPromise = null;
 }
