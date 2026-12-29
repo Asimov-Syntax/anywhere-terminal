@@ -46,10 +46,7 @@ export interface OpenCodeGenerationProbe {
   latest(): OpenCodeGeneration;
 }
 
-export function createOpenCodeGenerationProbe(
-  deps: Partial<OpenCodeGenerationDeps> = {},
-  executable = "opencode",
-): OpenCodeGenerationProbe {
+export function createOpenCodeGenerationProbe(deps: Partial<OpenCodeGenerationDeps> = {}): OpenCodeGenerationProbe {
   const exec = deps.exec ?? defaultDeps.exec;
   const now = deps.now ?? defaultDeps.now;
   let known: Exclude<OpenCodeGeneration, "unknown"> | undefined;
@@ -61,7 +58,7 @@ export function createOpenCodeGenerationProbe(
   const run = async (): Promise<OpenCodeGeneration> => {
     let verdict: OpenCodeGeneration = "unknown";
     try {
-      const { stdout, stderr } = await exec(executable, ["--version"], { timeout: PROBE_TIMEOUT_MS });
+      const { stdout, stderr } = await exec("opencode", ["--version"], { timeout: PROBE_TIMEOUT_MS });
       verdict = classifyOpenCodeVersion(`${stdout}\n${stderr}`);
     } catch {
       // Not installed, not on this host's PATH, or hung.

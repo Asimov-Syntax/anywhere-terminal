@@ -8,7 +8,7 @@
 
 import * as os from "node:os";
 import * as path from "node:path";
-import { asRecord } from "../../utils/record";
+import { asRecord, asRecordOrParseJson } from "../../utils/record";
 import type { ReaderListCache, ReaderResultWithState } from "../cacheTypes";
 import { boundedPreview } from "../preview";
 import {
@@ -316,7 +316,7 @@ export function splitOpencodeSubtaskTitle(rawTitle: string): { title: string; ag
 
 /** First user message text from the `first_user_part` subquery (a text part). */
 function firstUserPartText(raw: unknown): string | undefined {
-  return strField(parseJsonData(raw)?.text);
+  return strField(asRecordOrParseJson(raw)?.text);
 }
 
 function mapSessionRow(row: Record<string, unknown>): VaultSessionEntry | null {
@@ -1179,17 +1179,6 @@ function buildChildStubs(rows: Record<string, unknown>[]): { timestamp: number; 
   return stubs;
 }
 
-function parseJsonData(raw: unknown): Record<string, unknown> | null {
-  if (typeof raw !== "string") {
-    return asRecord(raw) ?? null;
-  }
-  try {
-    return asRecord(JSON.parse(raw)) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** De-duplicate raw SQL rows by their `id` column (the head ∪ tail windows
  *  overlap on short sessions); first occurrence wins, id-less rows are dropped. */
 function dedupeById(rows: Record<string, unknown>[]): Record<string, unknown>[] {
@@ -1207,7 +1196,7 @@ function parseMessageRows(rows: Record<string, unknown>[]): OcMessageRow[] {
   const out: OcMessageRow[] = [];
   for (const row of rows) {
     const id = strField(row.id);
-    const data = parseJsonData(row.data);
+    const data = asRecordOrParseJson(row.data);
     if (id && data) {
       out.push({ id, timeCreated: parseEpochMilliseconds(row.time_created) ?? 0, data });
     }
@@ -1219,7 +1208,7 @@ function parsePartRows(rows: Record<string, unknown>[]): OcPartRow[] {
   const out: OcPartRow[] = [];
   for (const row of rows) {
     const messageId = strField(row.message_id);
-    const data = parseJsonData(row.data);
+    const data = asRecordOrParseJson(row.data);
     if (messageId && data) {
       out.push({ messageId, timeCreated: parseEpochMilliseconds(row.time_created) ?? 0, data });
     }

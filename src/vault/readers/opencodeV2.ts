@@ -2,7 +2,7 @@
 // `session_message` and `session_part` in the same opencode.db as the 1.x tables.
 // See: asimov/changes/read-opencode-v2-sessions/design.md D1-D3.
 
-import { asRecord } from "../../utils/record";
+import { asRecord, asRecordOrParseJson } from "../../utils/record";
 import type { OcMessageRow, OcPartRow } from "./opencodeReader";
 
 /** Which session tables the store holds. A fresh 2.x install has no 1.x `session`. */
@@ -35,24 +35,13 @@ export const V2_SESSION_SELECT = `SELECT 'v2' AS store, v.id, v.title, v.directo
 ) AS first_user_part
 FROM session_v2 v`;
 
-function parseObject(raw: unknown): Record<string, unknown> | undefined {
-  if (typeof raw !== "string") {
-    return asRecord(raw) ?? undefined;
-  }
-  try {
-    return asRecord(JSON.parse(raw)) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function text(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
 }
 
 /** A 2.x model reference `{id, providerID, variant?}` as `provider/model`. */
 export function v2ModelName(raw: unknown): string | undefined {
-  const ref = parseObject(raw);
+  const ref = asRecordOrParseJson(raw);
   const id = text(ref?.id);
   const providerID = text(ref?.providerID);
   return providerID && id ? `${providerID}/${id}` : (id ?? providerID);
@@ -60,7 +49,7 @@ export function v2ModelName(raw: unknown): string | undefined {
 
 /** Model and agent of a 2.x list row: the session's own columns, else its latest assistant message. */
 export function v2ModelAndAgent(row: Record<string, unknown>): { model?: string; agent?: string } {
-  const assistant = parseObject(row.last_assistant);
+  const assistant = asRecordOrParseJson(row.last_assistant);
   return {
     model: v2ModelName(row.model) ?? v2ModelName(assistant?.model),
     agent: text(row.agent) ?? text(assistant?.agent),
@@ -129,7 +118,7 @@ function v1Part(content: Record<string, unknown>): Record<string, unknown> | und
     case "reasoning":
       return { type: content.type, text: content.text };
     case "tool": {
-      const state = parseObject(content.state) ?? {};
+      const state = asRecordOrParseJson(content.state) ?? {};
       const input = asRecord(state.input) ?? {};
       const name = text(content.name) ?? "tool";
       // The 2.x delegation is a tool call; the shared mapper correlates it with a
@@ -159,7 +148,7 @@ export function v2DetailRows(
   const stored = new Map<string, { ordinal: number; timeCreated: number; data: Record<string, unknown> }[]>();
   for (const row of partRows) {
     const messageId = text(row.message_id);
-    const data = parseObject(row.data);
+    const data = asRecordOrParseJson(row.data);
     if (!messageId || !data) {
       continue;
     }
@@ -174,7 +163,7 @@ export function v2DetailRows(
       seq: finite(row.seq),
       type: row.type,
       timeCreated: finite(row.time_created),
-      data: parseObject(row.data),
+      data: asRecordOrParseJson(row.data),
     }))
     .filter((m): m is typeof m & { id: string; data: Record<string, unknown> } => !!m.id && !!m.data)
     .sort((x, y) => x.seq - y.seq);
@@ -193,7 +182,7 @@ export function v2DetailRows(
     if (m.type !== "assistant") {
       continue;
     }
-    const model = parseObject(m.data.model);
+    const model = asRecordOrParseJson(m.data.model);
     messages.push({
       id: m.id,
       timeCreated: m.timeCreated,

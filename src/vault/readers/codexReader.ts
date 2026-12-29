@@ -11,7 +11,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { provesAbsence } from "../../utils/fsPresence";
-import { asRecord } from "../../utils/record";
+import { asRecord, asRecordOrParseJson } from "../../utils/record";
 import { isResolvedPathInside } from "../../utils/resolvedPathBoundary";
 import type { ReaderListCache, ReaderResultWithState } from "../cacheTypes";
 import { boundedPreview } from "../preview";
@@ -82,7 +82,7 @@ const CODEX_THREAD_SPAWN_EDGES_SQL = "SELECT parent_thread_id, child_thread_id, 
 
 const SQLITE_PARENTAGE_CACHE_KEY = "__codex_sqlite_parentage_available__";
 
-/** Single-thread lookup for the single-entry resolve (readCodexEntry). `id` is
+/** Single-thread lookup for the single-entry resolve (lookupCodexEntry). `id` is
  *  validated by isSafeCodexId before this is called, so the embed is injection-safe. */
 function codexThreadByIdLadder(id: string): string[] {
   return [
@@ -270,7 +270,7 @@ interface CodexChildStub {
 }
 
 function parseCodexSourceMeta(raw: unknown): CodexSourceMeta | undefined {
-  const source = parseJsonObj(raw);
+  const source = asRecordOrParseJson(raw);
   if (!source) {
     return undefined;
   }
@@ -698,15 +698,6 @@ export async function lookupCodexEntry(sessionId: string, options: CodexReaderOp
   }
 }
 
-/** The entry-or-nothing view, for callers that cannot act on the difference. */
-export async function readCodexEntry(
-  sessionId: string,
-  options: CodexReaderOptions = {},
-): Promise<VaultSessionEntry | null> {
-  const found = await lookupCodexEntry(sessionId, options);
-  return found.status === "found" ? found.entry : null;
-}
-
 // ── On-demand session detail (redesign-vault-panel-ui 2_4) ──────────────────
 //
 // The Codex rollout JSONL is NOT Claude-shaped (build-time discovery, design
@@ -729,16 +720,7 @@ function isSafeCodexId(id: string): boolean {
 /** Primary arg for a Codex `function_call` (arguments is a JSON string). */
 function codexFunctionLabel(args: unknown): string | undefined {
   const raw = asString(args);
-  let obj: Record<string, unknown> | undefined;
-  if (typeof args === "string") {
-    try {
-      obj = asRecord(JSON.parse(args));
-    } catch {
-      obj = undefined;
-    }
-  } else {
-    obj = asRecord(args);
-  }
+  const obj = asRecordOrParseJson(args);
   if (obj) {
     for (const k of ["cmd", "command", "file_path", "path", "query", "pattern"]) {
       const s = asString(obj[k]);
@@ -754,18 +736,6 @@ function codexFunctionLabel(args: unknown): string | undefined {
     }
   }
   return raw;
-}
-
-/** Parse a Codex JSON-string field (`arguments` / `output`) into an object, else undefined. */
-function parseJsonObj(v: unknown): Record<string, unknown> | undefined {
-  if (typeof v !== "string") {
-    return asRecord(v);
-  }
-  try {
-    return asRecord(JSON.parse(v));
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -785,7 +755,8 @@ function buildCodexQuestionItem(
   answersById: Record<string, unknown> | undefined,
   ts: number,
 ): Extract<VaultTimelineItem, { kind: "question" }> | null {
-  const questions = Array.isArray(parseJsonObj(args)?.questions) ? (parseJsonObj(args)?.questions as unknown[]) : [];
+  const rawQuestions = asRecordOrParseJson(args)?.questions;
+  const questions = Array.isArray(rawQuestions) ? rawQuestions : [];
   const pairs: QuestionPair[] = [];
   for (const q of questions) {
     const qObj = asRecord(q);
@@ -831,7 +802,7 @@ function collectCodexQuestionAnswers(records: Record<string, unknown>[]): Map<st
       continue;
     }
     const callId = asString(payload.call_id);
-    const answers = asRecord(parseJsonObj(payload.output)?.answers);
+    const answers = asRecord(asRecordOrParseJson(payload.output)?.answers);
     if (callId && answers) {
       map.set(callId, answers);
     }

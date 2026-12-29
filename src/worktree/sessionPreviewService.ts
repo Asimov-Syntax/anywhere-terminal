@@ -166,7 +166,7 @@ interface LookState {
    * The vault entry that produced `target`, held beside it.
    *
    * The entry is what a RE-resolve needs; re-checking a known file does not need
-   * it at all. Asking for it every look sent a Codex row through `readCodexEntry`,
+   * it at all. Asking for it every look sent a Codex row through `lookupCodexEntry`,
    * whose no-SQLite branch is the same history-sized tree walk the retry ladder
    * exists to bound — and a healthy row never engages that ladder, so the walk
    * ran at the freshness cadence forever (round-3 B1-R3).

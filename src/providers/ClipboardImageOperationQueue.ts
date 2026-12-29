@@ -142,7 +142,6 @@ export interface ClipboardImageOperationQueueOptions<TTerminalAuthority> {
   scheduler?: ClipboardImageOperationScheduler;
   isTerminalAuthorityCurrent: (authority: TTerminalAuthority) => boolean;
   writeTerminalTrigger: (authority: TTerminalAuthority, trigger: string) => boolean;
-  onStateChange?: (snapshot: ClipboardImageOperationSnapshot) => void;
   onTerminal?: (event: ClipboardImageTerminalEvent) => void;
 }
 
@@ -597,7 +596,6 @@ export class ClipboardImageOperationQueue<
         }
       }, CLIPBOARD_IMAGE_OPERATION_TIMEOUT_MS);
     }
-    this.emitState(entry);
   }
 
   private clearDeadline(entry: QueueEntry<TOrigin, TTerminalAuthority>): void {
@@ -690,10 +688,6 @@ export class ClipboardImageOperationQueue<
     } catch {
       // The webview's provisional admission deadline clears an undelivered busy result.
     }
-  }
-
-  private emitState(entry: QueueEntry<TOrigin, TTerminalAuthority>): void {
-    this.options.onStateChange?.(this.snapshot(entry));
   }
 
   private emitTerminal(
