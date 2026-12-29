@@ -53,13 +53,14 @@ function isRemovalPath(rel: string): boolean {
     // prefix would pull the guards, the host types and the provisioning and
     // shell modules into scope for no reason.
     rel === "src/providers/worktreeHost/actions/removal.ts" ||
-    // Where `answerDebrisAuthorization` and `corroborate` moved. They do not
-    // delete anything; they MINT the `DebrisAuthorization` that `clearDebris.ts`
-    // spends on a real `fs.rm`, and issuing the authority is the half of I10
-    // that decides which directory is deletable. Both halves were inside
-    // `WorktreeHost.ts` before this change split them, so leaving this file out
-    // would shrink what the gate watches rather than move it (round-1 F001).
-    rel === "src/providers/worktreeHost/actions/create.ts"
+    // `answerDebrisAuthorization` (debris.ts) and `corroborate` (probes.ts), and
+    // the facade that dispatches to them. They do not delete anything; they MINT the
+    // `DebrisAuthorization` that `clearDebris.ts` spends on a real `fs.rm`, and
+    // issuing the authority is the half of I10 that decides which directory is
+    // deletable, so a move must take its entry here with it (round-1 F001).
+    rel === "src/providers/worktreeHost/actions/create.ts" ||
+    rel === "src/providers/worktreeHost/actions/create/debris.ts" ||
+    rel === "src/providers/worktreeHost/actions/create/probes.ts"
   );
 }
 
