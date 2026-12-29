@@ -5,7 +5,7 @@
 
 The system SHALL detect file paths in terminal buffer lines and present them as xterm.js `ILink` entries with `decorations.underline = true` and `decorations.pointerCursor = true`. Detection MUST support the following path forms:
 
-- Bare path containing at least one path separator (`/` on POSIX, `\` or `/` on Windows) OR a file extension `.<1-8 alphanumerics>`.
+- Bare path containing at least one path separator (`/` on POSIX, `\` or `/` on Windows) OR a file extension `.<1-8 alphanumerics>`. Without a separator, a stem that has no ASCII letter (`01.mp3`, `配音.wav`) MUST be numeric or contain a non-ASCII letter, and its extension MUST be single-case, start with a letter and be at least 2 characters, so values such as `3.5s` and `1.2MB` are not links.
 - Path followed by `:LINE` (e.g. `src/foo.ts:42`).
 - Path followed by `:LINE:COL` or `:LINE.COL` (e.g. `src/foo.ts:42:7`).
 - Path followed by `(LINE,COL)`, `(LINE, COL)`, `(LINE:COL)` (e.g. `Foo.cs(42,7)`).
@@ -15,7 +15,11 @@ The system SHALL detect file paths in terminal buffer lines and present them as 
 - Tilde-prefixed path (`~/...`, `~`) — `~` MUST be retained in the matched text (resolver expands).
 - `file://` URI form (`file:///abs/path`, with or without percent-encoding) — entire URI MUST be the matched path text.
 
-The **bare-path body** is the character set used between boundaries when no quoting is present. It MUST be: `[^\s'"<>(){}\[\]|]+`. That set excludes whitespace and the structural delimiters `'"<>(){}[]|`. It explicitly INCLUDES: ASCII alphanumerics, `_`, `.`, `/`, `\` (Windows), `@`, `~`, `+`, `-`, `#`, `&`, `=`, `%`, `:` (when not consumed by the suffix grammar), and non-ASCII Unicode letters (CJK, accented characters). Bare paths containing spaces or parentheses are NOT detected — the user must use a quoted form to claim them as a path.
+The **bare-path body** is the character set used between boundaries when no quoting is present. It MUST exclude whitespace, the backtick and the structural delimiters `'"<>(){}[]|`. It explicitly INCLUDES: ASCII alphanumerics, `_`, `.`, `/`, `\` (Windows), `@`, `~`, `+`, `-`, `#`, `&`, `=`, `%`, `:` (when not consumed by the suffix grammar), and non-ASCII Unicode letters (CJK, accented characters). Bare paths containing spaces or parentheses are NOT detected — the user must use a quoted form to claim them as a path.
+
+Fullwidth CJK punctuation (stops, brackets, curly quotes) MUST delimit a bare path when it precedes the first path segment, directly follows `name.ext` (with any line suffix), or trails the token. It MUST be kept when it is part of a name, e.g. `out/报告（终稿）.pdf`.
+
+Link ranges MUST be expressed in buffer cells, not string offsets, so underlines align on lines containing wide characters.
 
 URL-shaped strings other than `file://` MUST NOT be detected as file paths. A candidate MUST be rejected if it matches `^(https?|ftp|ssh|git|mailto):` — these are handled by `WebLinksAddon`. `file://` is the only scheme this detector claims.
 
@@ -35,7 +39,7 @@ On receiving `openFile`, the extension host SHALL resolve `path` to an existing 
 
 Before candidate generation, the path MUST be normalized once:
 
-1. **`file://` URI**: if `path` starts with `file://`, parse via `vscode.Uri.parse(path, true)` inside a try/catch. The parsed URI MUST have `scheme === "file"` and a non-empty `fsPath`; otherwise fall through to the "File not found" toast. Percent-encoded path bytes are decoded by `vscode.Uri.parse` automatically. `authority` (host component) is IGNORED — any value accepted. `query` and `fragment` MUST be empty; a non-empty `query` or `fragment` causes fall-through to "File not found" (a clicked path containing literal `?` or `#` will not be wrapped in a `file://` URI by upstream callers).
+1. **`file://` URI**: if `path` starts with `file://`, parse via `vscode.Uri.parse(path, true)` inside a try/catch. The parsed URI MUST have `scheme === "file"` and a non-empty `fsPath`; otherwise fall through to the "File not found" toast. Percent-encoded path bytes are decoded by `vscode.Uri.parse` automatically. `authority` MUST be empty, `localhost` or this machine's hostname (case-insensitive), and is dropped before `fsPath` is read; any other host is rejected to prevent UNC/SMB access. `query` and `fragment` MUST be empty; a non-empty `query` or `fragment` causes fall-through to "File not found" (a clicked path containing literal `?` or `#` will not be wrapped in a `file://` URI by upstream callers).
 2. **Tilde expansion**: if `path` starts with `~/` or equals `~`, replace the leading `~` with `os.homedir()`. Bare `~` MUST resolve to the home directory itself (then treated as a directory by the stat check and falls through). `~user` (other-user home) is NOT supported and MUST be left as-is.
 
 After transform, the candidate chain runs:
@@ -111,7 +115,7 @@ When no candidate path resolves to an existing file, the system SHALL show `vsco
 
 ### Requirement: Open at parsed position
 
-When opening succeeds, the system SHALL call `vscode.window.showTextDocument(uri, { selection })` where `selection = new vscode.Range(line-1, col-1, line-1, col-1)` if both `line` and `col` are provided, `selection = new vscode.Range(line-1, 0, line-1, 0)` if only `line` is provided, and `selection` is omitted if neither is provided.
+When opening succeeds, the system SHALL execute the `vscode.open` command with `(uri, { selection })`, so binary files and custom editors are supported, where `selection = new vscode.Range(line-1, col-1, line-1, col-1)` if both `line` and `col` are provided, `selection = new vscode.Range(line-1, 0, line-1, 0)` if only `line` is provided, and `selection` is omitted if neither is provided.
 
 ### Requirement: Performance caps for detection
 
@@ -135,7 +139,7 @@ The system SHALL accept `file://` URIs as `OpenFileMessage.path`. On receipt:
 2. The parsed URI MUST have `scheme === "file"`; otherwise fall through.
 3. The parsed URI MUST have empty `query` AND empty `fragment`; non-empty `query` or `fragment` fall through.
 4. Use the resulting `Uri.fsPath` as a fully-resolved absolute path candidate.
-5. The host component (`authority`) is IGNORED (matches existing OSC 7 behaviour — SSH/remote contexts emit non-local hostnames legitimately).
+5. The host component (`authority`) MUST be empty, `localhost` or this machine's hostname; any other value falls through without a stat.
 6. Percent-encoded path bytes MUST be decoded by `vscode.Uri.parse` automatically.
 
 `file://` paths MUST skip the cwd-fan-out (they are already absolute).
