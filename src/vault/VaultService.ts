@@ -206,7 +206,7 @@ const defaultAdapters = {
     detail: (sessionId, limit) => readClaudeDetail(sessionId, {}, limit),
     entry: (sessionId) => lookupClaudeEntry(sessionId),
     record: (sessionId, msgRef) => readClaudeMessageRecord(sessionId, msgRef),
-    storeWatchTargets: () => [{ baseDir: claudeRoots({}).projectsDir, glob: "**/*.jsonl" }],
+    storeWatchTargets: () => [{ baseDir: claudeRoots({}).projectsDir, glob: "**/*.jsonl", agent: "claude" }],
     sessionWatchTargets: async (sessionId) => {
       if (!isGlobSafeId(sessionId)) {
         return [];
@@ -224,8 +224,8 @@ const defaultAdapters = {
     storeWatchTargets: () => {
       const { dbPath, sessionsDir } = codexStoreDirs();
       return [
-        { baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*` },
-        { baseDir: sessionsDir, glob: "**/*.jsonl" },
+        { baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*`, agent: "codex" },
+        { baseDir: sessionsDir, glob: "**/*.jsonl", agent: "codex" },
       ];
     },
     sessionWatchTargets: async (sessionId) => {
@@ -247,7 +247,7 @@ const defaultAdapters = {
     renameNative: (sessionId, name) => renameOpenCodeSession(sessionId, name),
     storeWatchTargets: () => {
       const { dbPath } = opencodeStoreDirs();
-      return [{ baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*` }];
+      return [{ baseDir: path.dirname(dbPath), glob: `${path.basename(dbPath)}*`, agent: "opencode" }];
     },
     sessionWatchTargets: async (sessionId) => {
       if (!isGlobSafeId(sessionId)) {

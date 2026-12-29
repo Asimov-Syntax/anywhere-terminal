@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
 import type { VaultSessionDetail } from "../vault/types";
-import type { VaultWatchTarget } from "../vault/VaultService";
+import { VaultService, type VaultWatchTarget } from "../vault/VaultService";
 import type { WatcherPool } from "./fsWatcherPool";
 import { VaultWatchCoordinator } from "./VaultWatchCoordinator";
 
@@ -78,6 +78,34 @@ describe("VaultWatchCoordinator", () => {
     vi.advanceTimersByTime(1);
     expect(refreshList).toHaveBeenCalledTimes(1);
 
+    coordinator.dispose();
+  });
+
+  it("targets real store deletions and SQLite sidecars, falling back to all readers for a mixed burst", () => {
+    vi.useFakeTimers();
+    const { coordinator, subscriptions, vaultService } = createHarness();
+    vaultService.getStoreWatchTargets.mockReturnValue(new VaultService().getStoreWatchTargets());
+    const refreshList = vi.fn();
+    coordinator.attach({ refreshList, postFollowDetail: vi.fn() });
+    const [claude, codexDb, codexSessions, opencode] = subscriptions;
+
+    claude.handlers.delete?.(uri("/projects/a.jsonl"));
+    vi.advanceTimersByTime(300);
+    codexSessions.handlers.delete?.(uri("/sessions/b.jsonl"));
+    codexDb.handlers.change?.(uri("/state_5.sqlite-wal"));
+    vi.advanceTimersByTime(300);
+    opencode.handlers.delete?.(uri("/opencode.db-shm"));
+    vi.advanceTimersByTime(300);
+    claude.handlers.change?.(uri("/projects/c.jsonl"));
+    opencode.handlers.change?.(uri("/opencode.db-wal"));
+    vi.advanceTimersByTime(300);
+
+    expect(refreshList.mock.calls).toEqual([
+      [{ agent: "claude", paths: ["/projects/a.jsonl"] }],
+      [{ agent: "codex", paths: ["/sessions/b.jsonl", "/state_5.sqlite-wal"] }],
+      [{ agent: "opencode", paths: ["/opencode.db-shm"] }],
+      [undefined],
+    ]);
     coordinator.dispose();
   });
 
